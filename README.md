@@ -67,8 +67,7 @@
 | --- | --- | --- |
 | **Windows x64** | `ProtectCleaner-Setup-<ver>-win-x64.exe`（安装版：安装目录选择、快捷方式、卸载信息、静默 `/S /D=路径`）· `ProtectCleaner-<ver>-win-x64.zip`（便携版，解压即用） | **完整功能**：WPF 界面 + Rust 内核驱动 + `pctl.exe` + 联网更新 |
 | **macOS / Linux / Android** | Flutter 应用 `ProtectCleaner-App-<ver>-*.zip/tar.gz/apk`（`app/`，CI 构建） | **本机**风险项检测（macOS launchd / Linux autostart+systemd）+ 垃圾清理（缓存/临时/日志） |
-| **macOS / Linux（过渡）** | `ProtectCleaner-<ver>-macos-universal.dmg/.tar.gz`、`linux .deb/.rpm/.AppImage/.tar.gz` | 跨平台更新 CLI（`pctl update`），逐步由 Flutter 版替代 |
-| **Android** | `ProtectCleaner-App-<ver>-android.apk`（Flutter） | 风险检测（无障碍/设备管理器/悬浮窗/安装未知应用/已知厂商应用）+ 垃圾清理（应用缓存、授权后其他应用外部缓存与缩略图） |
+| **Android** | `ProtectCleaner-App-<ver>-android.apk`（Flutter） | 风险检测（无障碍/设备管理器/悬浮窗/安装未知应用/已知厂商应用）+ 垃圾清理（应用缓存、授权后其他应用外部缓存与缩略图）+ 工具箱 |
 | **HarmonyOS** | PWA（“添加到主屏幕”）或 OpenHarmony Flutter / DevEco 套壳 | PWA / 壳应用 |
 
 > 说明：清理/检测类工具需要面对各平台不同的系统机制。**Flutter 版应用（`app/`）在 Windows / macOS / Linux / Android 上本机检测并清理各自的风险项与垃圾文件**；Windows 额外保留原生 WPF + Rust 内核驱动的深度自保护清理（Flutter 版在 Windows 上调用同目录 `pctl.exe` 完成风险项处理）。架构与平台能力见 [`references/multi-platform.md`](references/multi-platform.md)。
@@ -154,10 +153,9 @@ protect-cleaner/
 ├── assets/                      # 图标源文件与生成脚本（svg / ico / png）
 ├── bin/                         # 本地构建产物（.gitignore 忽略）
 ├── cli/                         # Windows 命令行接口 pctl（含清理命令）
-├── cli-cross/                   # 跨平台 CLI（macOS / Linux：更新检查/下载/版本信息）
 ├── installer/                   # Windows 安装版（WinForms 安装器：安装/卸载/静默参数）
-├── platforms/android/           # Android WebView APK 工程（发布页套壳）
 ├── platforms/harmony/           # HarmonyOS 说明（PWA / DevEco 套壳）
+├── docs/rules/rules.json        # 规则包（在线热更新：厂商关键字 + 平台垃圾目录规则）
 ├── app/                         # Flutter 应用（一套 Dart 代码：本机风险检测 + 垃圾清理，Win/mac/Linux/Android）
 ├── references/multi-platform.md # 多平台架构：Flutter 单代码 + 各平台本机检测/清理机制
 ├── docs/                        # GitHub Pages 发布网页 + demo.gif + update-manifest.json

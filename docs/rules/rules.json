@@ -1,0 +1,114 @@
+{
+  "schema": 1,
+  "version": "2026.12.21",
+  "updated": "2026-12-21",
+  "risk": {
+    "familyKeywords": [
+      "alibaba",
+      "alipaladin",
+      "aliyun",
+      "taobao",
+      "aliworkbench",
+      "wangwang",
+      "qianniu",
+      "aliprotect",
+      "360",
+      "qihoo",
+      "qutmdrv",
+      "sysdiag",
+      "tencent",
+      "qqprotect",
+      "qqpc",
+      "tenprotect",
+      "sguard",
+      "ace-game",
+      "anticheatexpert",
+      "baidu",
+      "baidup",
+      "wps",
+      "kingsoft",
+      "ksafe",
+      "xunlei",
+      "thunderplatform",
+      "sogou",
+      "netease",
+      "mhyprot",
+      "hoyoprotect",
+      "alipay",
+      "aliedr"
+    ],
+    "androidFamilyKeywords": [
+      "alibaba",
+      "taobao",
+      "aliyun",
+      "alipay",
+      "aliworkbench",
+      "wangwang",
+      "qianniu",
+      "360",
+      "qihoo",
+      "baidu",
+      "kingsoft",
+      "wps",
+      "xunlei",
+      "thunder",
+      "sogou",
+      "tencent",
+      "qq",
+      "netease",
+      "mhy",
+      "hoyo"
+    ]
+  },
+  "junk": {
+    "windows": [
+      {
+        "title": "Windows 错误报告 (WER)",
+        "description": "Windows 错误报告缓存（可重新生成）",
+        "paths": [
+          "%LOCALAPPDATA%\\Microsoft\\Windows\\WER",
+          "%PROGRAMDATA%\\Microsoft\\Windows\\WER"
+        ]
+      },
+      {
+        "title": "Windows 缩略图缓存",
+        "description": "资源管理器缩略图缓存",
+        "paths": [
+          "%LOCALAPPDATA%\\Microsoft\\Windows\\Explorer"
+        ]
+      }
+    ],
+    "macos": [
+      {
+        "title": "Xcode 模拟器缓存",
+        "description": "CoreSimulator Caches（可重新生成）",
+        "paths": [
+          "~/Library/Developer/CoreSimulator/Caches"
+        ]
+      },
+      {
+        "title": "iOS 设备支持缓存",
+        "description": "~/Library/Developer/Xcode/iOS DeviceSupport 旧版本缓存",
+        "paths": [
+          "~/Library/Caches/com.apple.dt.Xcode"
+        ]
+      }
+    ],
+    "linux": [
+      {
+        "title": "缩略图缓存",
+        "description": "~/.thumbnails 与 ~/.cache/thumbnails",
+        "paths": [
+          "~/.thumbnails"
+        ]
+      },
+      {
+        "title": "崩溃转储",
+        "description": "~/.local/share/Trash/info 残留",
+        "paths": [
+          "~/.local/share/Trash/info"
+        ]
+      }
+    ]
+  }
+}

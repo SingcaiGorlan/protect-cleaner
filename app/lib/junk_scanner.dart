@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'android_bridge.dart';
 import 'models.dart';
+import 'rule_pack.dart';
 import 'util.dart';
 
 class JunkRoot {
@@ -83,8 +84,20 @@ class JunkScanner {
     return defaultRoots();
   }
 
+  /// 规则包（在线热更新）提供的额外垃圾目录
+  static List<JunkRoot> ruleRoots() {
+    final rules = RulePackStore.active.junkForPlatform(platformKey);
+    final out = <JunkRoot>[];
+    for (final r in rules) {
+      final paths = r.paths.map(RulePack.expandPath).where((p) => p.isNotEmpty).toList();
+      if (paths.isNotEmpty) out.add(JunkRoot(r.title, r.description.isEmpty ? '规则库目录' : r.description, paths));
+    }
+    return out;
+  }
+
   static Future<List<JunkGroup>> scan({List<JunkRoot>? roots, void Function(String path)? onProgress}) async {
-    final source = roots ?? (Platform.isAndroid ? await _androidRoots() : defaultRoots());
+    final base = roots ?? (Platform.isAndroid ? await _androidRoots() : defaultRoots());
+    final source = roots != null ? base : [...base, ...ruleRoots()];
     final groups = <JunkGroup>[];
     for (var i = 0; i < source.length; i++) {
       final r = source[i];

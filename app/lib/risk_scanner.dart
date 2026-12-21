@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'android_bridge.dart';
 import 'models.dart';
+import 'quarantine.dart';
 import 'util.dart';
 
 /// 跨平台本机风险项检测与处置。
@@ -295,12 +296,8 @@ class RiskScanner {
   static Future<String> _quarantine(RiskItem item) async {
     final src = File(item.path);
     if (!src.existsSync()) return '${item.title}: 文件已不存在';
-    final qDir = Directory(joinPath(homeDir, '.protectcleaner/quarantine'));
     try {
-      qDir.createSync(recursive: true);
-      final stamp = DateTime.now().millisecondsSinceEpoch;
-      final dst = joinPath(qDir.path, '${stamp}_${src.uri.pathSegments.last}');
-      await src.rename(dst);
+      final entry = await QuarantineStore.quarantineFile(src, title: item.title);
       var extra = '';
       if (Platform.isLinux) {
         final unit = item.title;
@@ -317,7 +314,7 @@ class RiskScanner {
           if (r.exitCode == 0) extra = '，已 bootout';
         } catch (_) {}
       }
-      return '${item.title}: 已隔离到 $dst$extra';
+      return '${item.title}: 已隔离到隔离区（文件名 ${entry.file}，可在“工具箱 → 隔离区”一键恢复）$extra';
     } catch (e) {
       return '${item.title}: 隔离失败：$e';
     }

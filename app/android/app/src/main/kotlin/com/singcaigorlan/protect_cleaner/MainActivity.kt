@@ -50,7 +50,7 @@ class MainActivity : FlutterActivity() {
             .setMethodCallHandler { call, result ->
                 try {
                     when (call.method) {
-                        "scanRisks" -> result.success(scanRisks())
+                        "scanRisks" -> result.success(scanRisks(call.argument<List<String>>("keywords")))
                         "remediate" -> result.success(remediate(call.argument<String>("id") ?: ""))
                         "junkRoots" -> result.success(junkRoots())
                         "hasAllFilesAccess" -> result.success(hasAllFilesAccess())
@@ -106,7 +106,8 @@ class MainActivity : FlutterActivity() {
         arr.put(o)
     }
 
-    private fun scanRisks(): String {
+    private fun scanRisks(extraKeywords: List<String>? = null): String {
+        val kws = if (extraKeywords != null && extraKeywords.isNotEmpty()) extraKeywords.map { it.lowercase() } else familyKeywords
         val arr = JSONArray()
         val pm = packageManager
         val addedKeys = HashSet<String>()
@@ -170,7 +171,7 @@ class MainActivity : FlutterActivity() {
                 } catch (_: Exception) {}
 
                 val lower = (pkg + " " + label).lowercase()
-                if (familyKeywords.any { lower.contains(it) } && addedKeys.add("app|$pkg")) {
+                if (kws.any { lower.contains(it) } && addedKeys.add("app|$pkg")) {
                     addItem(arr, "app|$pkg", label, "已知厂商应用", "已安装",
                         "包名/名称匹配已知常驻或推广类厂商关键字", pkg, 2)
                 }

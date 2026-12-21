@@ -3,14 +3,20 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 
 import 'android_bridge.dart';
+import 'health.dart';
 import 'history.dart';
 import 'junk_scanner.dart';
 import 'models.dart';
+import 'quarantine.dart';
 import 'risk_scanner.dart';
+import 'rule_pack.dart';
 import 'tools_scanner.dart';
 import 'util.dart';
 
-void main() => runApp(const ProtectCleanerApp());
+void main() {
+  RulePackStore.applyBuiltin();
+  runApp(const ProtectCleanerApp());
+}
 
 const _amber = Color(0xFFFFC400);
 
@@ -75,7 +81,7 @@ class HomePage extends StatelessWidget {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     return DefaultTabController(
-      length: 3,
+      length: 4,
       child: Scaffold(
         appBar: AppBar(
           titleSpacing: 16,
@@ -113,13 +119,14 @@ class HomePage extends StatelessWidget {
             labelColor: cs.onSurface,
             unselectedLabelColor: cs.onSurface.withValues(alpha: 0.6),
             tabs: const [
+              Tab(icon: Icon(Icons.health_and_safety_outlined), text: '体检'),
               Tab(icon: Icon(Icons.shield_outlined), text: '风险检测'),
               Tab(icon: Icon(Icons.cleaning_services_outlined), text: '垃圾清理'),
               Tab(icon: Icon(Icons.handyman_outlined), text: '工具箱'),
             ],
           ),
         ),
-        body: const TabBarView(children: [_RiskView(), _JunkView(), _ToolsView()]),
+        body: const TabBarView(children: [_CheckupView(), _RiskView(), _JunkView(), _ToolsView()]),
       ),
     );
   }
@@ -132,6 +139,271 @@ Color _levelColor(RiskLevel l) => switch (l) {
       RiskLevel.medium => const Color(0xFFFFB84D),
       RiskLevel.low => const Color(0xFF9AA4B6),
     };
+
+// ============================================================================
+// 一键体检
+// ============================================================================
+class _CheckupView extends StatefulWidget {
+  const _CheckupView();
+
+  @override
+  State<_CheckupView> createState() => _CheckupViewState();
+}
+
+class _CheckupViewState extends State<_CheckupView> {
+  bool _loading = true;
+  bool _working = false;
+  String _status = '';
+  String _ruleLabel = '';
+  HealthSummary? _summary;
+  RiskScanResult? _risk;
+  List<JunkGroup> _junk = [];
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _run());
+  }
+
+  Future<void> _run() async {
+    setState(() {
+      _loading = true;
+      _status = '正在加载规则库并体检…';
+    });
+    await RulePackStore.refresh();
+    if (mounted) setState(() => _status = '正在检测风险项与扫描垃圾…');
+    final risk = await RiskScanner.scan();
+    final junk = await JunkScanner.scan();
+    if (!mounted) return;
+    setState(() {
+      _risk = risk;
+      _junk = junk;
+      _summary = HealthSummary.from(risks: risk.items, junk: junk);
+      _ruleLabel = RulePackStore.label;
+      _loading = false;
+      _status = '';
+    });
+  }
+
+  Future<void> _fixAll() async {
+    final s = _summary;
+    final risk = _risk;
+    if (s == null || risk == null) return;
+    final riskTargets = (Platform.isAndroid ? risk.items.where((r) => r.risk == RiskLevel.high) : risk.items.where((r) => r.risk != RiskLevel.low)).toList();
+    final junkTargets = _junk;
+    final junkBytes = s.junkBytes;
+    if (riskTargets.isEmpty && junkTargets.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('无需修复，当前状态良好。')));
+      return;
+    }
+    // 预演（dry-run preview）
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('修复预演（确认前不会改动系统）'),
+        content: SizedBox(
+          width: 520,
+          child: SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text('将处理风险项 ${riskTargets.length} 个，清理垃圾 ${junkTargets.length} 组（${formatBytes(junkBytes)}）：',
+                    style: const TextStyle(fontWeight: FontWeight.w600)),
+                const SizedBox(height: 8),
+                ...riskTargets.take(8).map((r) => Text('· [${r.risk.label}] ${r.title} — ${r.category}${r.path.isNotEmpty ? '\n    ${r.path}' : ''}',
+                    style: const TextStyle(fontSize: 12.5))),
+                if (riskTargets.length > 8) Text('… 其余 ${riskTargets.length - 8} 个风险项'),
+                const SizedBox(height: 8),
+                ...junkTargets.take(8).map((g) => Text('· ${g.title} — ${g.fileCount} 个文件 / ${formatBytes(g.sizeBytes)}',
+                    style: const TextStyle(fontSize: 12.5))),
+                const SizedBox(height: 10),
+                Text(
+                  Platform.isAndroid
+                      ? 'Android：风险项会打开对应系统设置页由你确认关闭；垃圾清理会直接删除缓存文件。'
+                      : Platform.isWindows
+                          ? 'Windows：风险项通过 pctl clean 处理（需要管理员权限）；垃圾清理直接删除缓存/临时文件（不可恢复）。'
+                          : '启动项将移入隔离区（可在工具箱一键恢复）；垃圾清理直接删除缓存/临时文件。',
+                  style: const TextStyle(fontSize: 12),
+                ),
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('取消')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('确认修复')),
+        ],
+      ),
+    );
+    if (ok != true) return;
+
+    setState(() {
+      _working = true;
+      _status = '正在修复…';
+    });
+    final logs = <String>[];
+    for (var i = 0; i < riskTargets.length; i++) {
+      setState(() => _status = '[${i + 1}/${riskTargets.length}] ${riskTargets[i].title}');
+      logs.add(await RiskScanner.remediate(riskTargets[i]));
+      if (Platform.isAndroid) break; // Android 风险项需逐项在设置页操作
+    }
+    if (junkTargets.isNotEmpty) {
+      setState(() => _status = '正在清理垃圾…');
+      final res = await JunkScanner.clean(junkTargets);
+      await HistoryStore.addJunkClean(res.freedBytes, res.deletedFiles);
+      logs.add('清理垃圾 ${junkTargets.length} 组：释放 ${formatBytes(res.freedBytes)}，删除 ${res.deletedFiles} 个文件${res.errors > 0 ? '，跳过 ${res.errors} 个' : ''}');
+    }
+    if (!mounted) return;
+    setState(() {
+      _working = false;
+      _status = '';
+    });
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('修复结果'),
+        content: SizedBox(width: 520, child: SingleChildScrollView(child: Text(logs.join('\n'), style: const TextStyle(fontSize: 12.5)))),
+        actions: [FilledButton(onPressed: () => Navigator.pop(ctx), child: const Text('好'))],
+      ),
+    );
+    await _run();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final s = _summary;
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 16),
+      children: [
+        Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: cs.surface,
+            border: Border.all(color: _amber.withValues(alpha: 0.45)),
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Text(s == null ? '--' : '${s.score}', style: const TextStyle(fontSize: 52, fontWeight: FontWeight.w800, height: 1, color: _amber)),
+                  const SizedBox(width: 6),
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 6),
+                    child: Text('/100  健康评分', style: TextStyle(fontSize: 12.5, color: cs.onSurface.withValues(alpha: 0.65))),
+                  ),
+                  const Spacer(),
+                  if (s != null)
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                      decoration: BoxDecoration(color: _amber, borderRadius: BorderRadius.circular(4)),
+                      child: Text(s.grade, style: const TextStyle(color: Color(0xFF0B0D10), fontWeight: FontWeight.w800, fontSize: 13)),
+                    ),
+                ],
+              ),
+              if (s != null) ...[
+                const SizedBox(height: 8),
+                Wrap(spacing: 14, runSpacing: 4, children: [
+                  Text('高危 ${s.high}', style: const TextStyle(color: Color(0xFFFF6B6B), fontWeight: FontWeight.w600, fontSize: 12.5)),
+                  Text('关注 ${s.medium}', style: const TextStyle(color: Color(0xFFFFB84D), fontWeight: FontWeight.w600, fontSize: 12.5)),
+                  Text('普通 ${s.low}', style: TextStyle(fontSize: 12.5, color: cs.onSurface.withValues(alpha: 0.65))),
+                  Text('可清理 ${formatBytes(s.junkBytes)}（${s.junkGroups} 组）', style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 12.5)),
+                ]),
+              ],
+              const SizedBox(height: 10),
+              Text('规则库：$_ruleLabel', style: TextStyle(fontSize: 11.5, color: cs.onSurface.withValues(alpha: 0.55))),
+              if (_status.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: Text(_status, style: TextStyle(fontSize: 12, color: cs.onSurface.withValues(alpha: 0.7))),
+                ),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  OutlinedButton.icon(
+                    onPressed: _loading || _working ? null : _run,
+                    icon: const Icon(Icons.refresh, size: 18),
+                    label: const Text('重新体检'),
+                  ),
+                  const SizedBox(width: 10),
+                  FilledButton.icon(
+                    onPressed: _loading || _working || s == null ? null : _fixAll,
+                    icon: const Icon(Icons.auto_fix_high_outlined, size: 18),
+                    label: const Text('一键修复（先预演）'),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+        if (_loading || _working) const Padding(padding: EdgeInsets.only(top: 6), child: LinearProgressIndicator(minHeight: 3)),
+        if (s != null) ...[
+          const SizedBox(height: 12),
+          Text('主要问题（含证据）', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5, color: cs.onSurface)),
+          const SizedBox(height: 4),
+          if (s.topRisks.isEmpty && s.junk.isEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              child: Text('未发现需要处理的问题。', style: TextStyle(fontSize: 12.5, color: cs.onSurface.withValues(alpha: 0.6))),
+            ),
+          ...s.topRisks.map((r) => Container(
+                margin: const EdgeInsets.symmetric(vertical: 3),
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: cs.surface,
+                  border: Border.all(color: cs.onSurface.withValues(alpha: 0.1)),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                        decoration: BoxDecoration(color: _levelColor(r.risk), borderRadius: BorderRadius.circular(3)),
+                        child: Text(r.risk.label, style: const TextStyle(fontSize: 10.5, color: Color(0xFF0B0D10), fontWeight: FontWeight.w700)),
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(child: Text(r.title, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13))),
+                      Text(r.category, style: TextStyle(fontSize: 11, color: cs.onSurface.withValues(alpha: 0.55))),
+                    ]),
+                    if (r.detail.isNotEmpty)
+                      Padding(padding: const EdgeInsets.only(top: 3), child: Text(r.detail, style: TextStyle(fontSize: 12, color: cs.onSurface.withValues(alpha: 0.78)))),
+                    if (r.path.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 2),
+                        child: Text(r.path, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11, color: cs.onSurface.withValues(alpha: 0.5), fontFamily: 'monospace')),
+                      ),
+                  ],
+                ),
+              )),
+          ...s.junk.map((g) => Container(
+                margin: const EdgeInsets.symmetric(vertical: 3),
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: cs.surface,
+                  border: Border.all(color: cs.onSurface.withValues(alpha: 0.1)),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Row(children: [
+                  Expanded(child: Text('垃圾 · ${g.title}', style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13))),
+                  Text('${g.fileCount} 个文件 / ${formatBytes(g.sizeBytes)}', style: TextStyle(fontSize: 12, color: cs.onSurface.withValues(alpha: 0.7))),
+                ]),
+              )),
+          if (_risk?.note != null && (_risk!.note ?? '').isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Text(_risk!.note!, style: TextStyle(fontSize: 12, color: cs.onSurface.withValues(alpha: 0.6))),
+            ),
+        ],
+      ],
+    );
+  }
+}
 
 // ============================================================================
 // 风险检测
@@ -712,12 +984,19 @@ class _ToolsViewState extends State<_ToolsView> {
   bool _scanningStorage = false;
   final Set<String> _selLarge = {};
   final Set<String> _selApks = {};
+  List<QuarantineEntry> _quarantine = [];
 
   @override
   void initState() {
     super.initState();
     _loadHistory();
+    _loadQuarantine();
     if (Platform.isAndroid) _refreshUsage();
+  }
+
+  Future<void> _loadQuarantine() async {
+    final list = await QuarantineStore.list();
+    if (mounted) setState(() => _quarantine = list);
   }
 
   Future<void> _loadHistory() async {
@@ -918,6 +1197,52 @@ class _ToolsViewState extends State<_ToolsView> {
     return ListView(
       padding: const EdgeInsets.fromLTRB(12, 10, 12, 16),
       children: [
+        _card(
+          context: context,
+          title: '隔离区（可恢复）',
+          subtitle: Platform.isAndroid
+              ? 'Android 端风险项通过系统设置处理，不使用文件隔离'
+              : '被处置的启动项/文件会移到这里，可一键恢复到原路径',
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(children: [
+                OutlinedButton.icon(
+                  onPressed: _loadQuarantine,
+                  icon: const Icon(Icons.refresh, size: 18),
+                  label: const Text('刷新隔离区'),
+                ),
+                const SizedBox(width: 10),
+                Text('共 ${_quarantine.length} 项', style: TextStyle(fontSize: 12, color: cs.onSurface.withValues(alpha: 0.6))),
+              ]),
+              ..._quarantine.take(20).map((q) => Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(q.title, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
+                              Text(q.originalPath, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11, color: cs.onSurface.withValues(alpha: 0.5), fontFamily: 'monospace')),
+                            ],
+                          ),
+                        ),
+                        TextButton(
+                          onPressed: () async {
+                            final msg = await QuarantineStore.restore(q);
+                            if (!mounted) return;
+                            ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+                            await _loadQuarantine();
+                          },
+                          child: const Text('恢复'),
+                        ),
+                      ],
+                    ),
+                  )),
+            ],
+          ),
+        ),
         _card(
           context: context,
           title: '清理统计',

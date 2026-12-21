@@ -44,6 +44,8 @@ class CleanHistory {
 class HistoryStore {
   static CleanHistory? _cache;
 
+  static Future<String> dataDir() => _dirPath();
+
   static Future<String> _dirPath() async {
     if (Platform.isAndroid) {
       final fd = await AndroidBridgeTools.filesDir();

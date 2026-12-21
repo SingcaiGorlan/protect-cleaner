@@ -1,7 +1,7 @@
 name: protect_cleaner
 description: "ProtectCleaner — 跨平台终端风险项检测与垃圾清理（Windows / macOS / Linux / Android）"
 publish_to: 'none'
-version: 1.2.2+3
+version: 1.3.0+4
 
 environment:
   sdk: '>=3.5.0 <4.0.0'

@@ -39,8 +39,8 @@ String joinPath(String a, String b) {
   return '$a${Platform.pathSeparator}$b';
 }
 
-/// 已知"国产常驻/自保护/推广类"厂商关键字（用于风险分级）
-const knownFamilyKeywords = <String>[
+/// 已知"国产常驻/自保护/推广类"厂商关键字（内置默认值；可由规则包热更新覆盖）
+const defaultFamilyKeywords = <String>[
   'alibaba', 'alipaladin', 'aliyun', 'taobao', 'aliworkbench', 'wangwang', 'qianniu', 'aliprotect',
   '360', 'qihoo', 'qutmdrv', 'sysdiag',
   'tencent', 'qqprotect', 'qqpc', 'tenprotect', 'sguard', 'ace-game', 'anticheatexpert',
@@ -50,7 +50,14 @@ const knownFamilyKeywords = <String>[
   'sogou', 'netease', 'netease', 'mhyprot', 'hoyoprotect', 'alipay', 'aliedr',
 ];
 
+List<String> _familyKeywords = List<String>.from(defaultFamilyKeywords);
+
+void setFamilyKeywords(List<String> keywords) {
+  if (keywords.isEmpty) return;
+  _familyKeywords = keywords.map((e) => e.toLowerCase()).toList();
+}
+
 bool matchesKnownFamily(String text) {
   final t = text.toLowerCase();
-  return knownFamilyKeywords.any(t.contains);
+  return _familyKeywords.any(t.contains);
 }

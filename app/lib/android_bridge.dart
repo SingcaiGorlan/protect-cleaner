@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/services.dart' show MethodChannel;
 
 import 'models.dart';
+import 'rule_pack.dart';
 
 class AndroidJunkGroupSpec {
   final String title;
@@ -22,7 +23,7 @@ class AndroidBridge {
   static const _ch = MethodChannel('protect_cleaner/platform');
 
   static Future<RiskScanResult> scanRisks() async {
-    final raw = await _ch.invokeMethod<String>('scanRisks');
+    final raw = await _ch.invokeMethod<String>('scanRisks', {'keywords': RulePackStore.active.androidKeywords});
     final decoded = jsonDecode(raw ?? '[]');
     final items = <RiskItem>[];
     if (decoded is List) {
