@@ -2,22 +2,22 @@
   "schema": 1,
   "channels": {
     "stable": {
-      "version": "1.1.0",
-      "released": "2026-12-21T02:34:15Z",
-      "notes": "ProtectCleaner v1.1.0\n- 新增 Windows 安装版（Setup EXE：安装目录、快捷方式、卸载信息、静默 /S /D=）\n- 新增跨平台 CLI 包：macOS（universal dmg/tar.gz）、Linux（deb/rpm/AppImage/tar.gz）\n- 新增 Android WebView APK 与发布页 PWA（HarmonyOS 可添加主屏幕 / DevEco 套壳）\n- 发布页新增全平台下载区（读取最新 Release 资产）\n- 清理功能仅 Windows；其他平台为发布页客户端 / 更新 CLI",
+      "version": "1.1.1",
+      "released": "2026-12-21T02:48:26Z",
+      "notes": "ProtectCleaner v1.1.1\n- 发布网页 CHANGELOG 改为读取 GitHub Releases 全量历史并展示各版本说明与资产下载\n- 全平台下载区、PWA 支持与跨平台打包（Windows 安装版/便携版、macOS、Linux、Android）\n- Windows: Setup EXE 安装版 + 便携 ZIP；macOS: dmg/tar.gz；Linux: deb/rpm/AppImage/tar.gz；Android: APK",
       "assets": [
         {
           "rid": "win-x64",
-          "file": "ProtectCleaner-1.1.0-win-x64.zip",
-          "url": "https://github.com/SingcaiGorlan/protect-cleaner/releases/download/v1.1.0/ProtectCleaner-1.1.0-win-x64.zip",
-          "sha256": "16870f9e29b3a0b6ae6474b445ca123f8c15dbabcf33a4ef7a976e6f9f4bc0f3",
-          "size": 398990
+          "file": "ProtectCleaner-1.1.1-win-x64.zip",
+          "url": "https://github.com/SingcaiGorlan/protect-cleaner/releases/download/v1.1.1/ProtectCleaner-1.1.1-win-x64.zip",
+          "sha256": "26aaa790a24a1a4377a06493e91fba5fdea3e86363a7234d67d7dffe8b6a013c",
+          "size": 398983
         },
         {
           "rid": "win-x64-setup",
-          "file": "ProtectCleaner-Setup-1.1.0-win-x64.exe",
-          "url": "https://github.com/SingcaiGorlan/protect-cleaner/releases/download/v1.1.0/ProtectCleaner-Setup-1.1.0-win-x64.exe",
-          "sha256": "25c6cd5392817f49ebc62e65e0dfccdbc69d9589659d67bf3a37e86b6cd1f01e",
+          "file": "ProtectCleaner-Setup-1.1.1-win-x64.exe",
+          "url": "https://github.com/SingcaiGorlan/protect-cleaner/releases/download/v1.1.1/ProtectCleaner-Setup-1.1.1-win-x64.exe",
+          "sha256": "faf2c0f3beceda5b990841734d94a63ae2b4c2f44f47e5b7f28f0594fd15a01f",
           "size": 107515013
         }
       ]
