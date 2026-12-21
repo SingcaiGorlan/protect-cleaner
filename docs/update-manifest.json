@@ -2,16 +2,16 @@
   "schema": 1,
   "channels": {
     "stable": {
-      "version": "1.0.2",
-      "released": "2026-12-21T01:36:22Z",
-      "notes": "ProtectCleaner v1.0.2\n- 全新图标（切角盾牌+琥珀斜切带），已嵌入 ProtectCleaner.exe / pctl.exe\n- 发布网页改为可读的 SLATE 深灰蓝默认主题 + PAPER 纸白浅色主题（右上角切换）\n- 增强文字对比度、字号与分区层次；站点 favicon 与品牌图标\n- 其余同 v1.0.1",
+      "version": "1.0.3",
+      "released": "2026-12-21T01:53:17Z",
+      "notes": "ProtectCleaner v1.0.3\n- 修复主题下拉框显示为对象文本的问题（显示中文主题名）\n- 显式安装 DispatcherSynchronizationContext，确保事件总线始终派发到 UI 线程\n- README 重写：正式项目介绍、功能表、演示 GIF（docs/demo.gif）、平台链接（发布页 / GitHub / B站）\n- 发布网页新增 PREVIEW 演示区与 GitHub / Bilibili / Releases / Issues 社交链接",
       "assets": [
         {
           "rid": "win-x64",
-          "file": "ProtectCleaner-1.0.2-win-x64.zip",
-          "url": "https://github.com/SingcaiGorlan/protect-cleaner/releases/download/v1.0.2/ProtectCleaner-1.0.2-win-x64.zip",
-          "sha256": "0beb31bba74fe2bbf6d5ab30271f450439c917342e2302f75cc1cf877398ad98",
-          "size": 315814
+          "file": "ProtectCleaner-1.0.3-win-x64.zip",
+          "url": "https://github.com/SingcaiGorlan/protect-cleaner/releases/download/v1.0.3/ProtectCleaner-1.0.3-win-x64.zip",
+          "sha256": "3ac1591167f655c0f6551654aba9b32cf570f373eb5a4c4f03510edc8329adfd",
+          "size": 315856
         }
       ]
     }
