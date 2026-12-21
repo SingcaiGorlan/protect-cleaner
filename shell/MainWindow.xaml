@@ -72,6 +72,9 @@
                     </Grid>
                 </Border>
                 <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                    <CheckBox x:Name="CaseCheck" Content="Aa" ToolTip="区分大小写 (case:)" Foreground="#C9D2DE" VerticalAlignment="Center" Margin="0,0,8,0" Checked="OnOptionChanged" Unchecked="OnOptionChanged" />
+                    <CheckBox x:Name="WholeCheck" Content="全词" ToolTip="全词匹配 (whole:)" Foreground="#C9D2DE" VerticalAlignment="Center" Margin="0,0,8,0" Checked="OnOptionChanged" Unchecked="OnOptionChanged" />
+                    <CheckBox x:Name="RegexCheck" Content="正则" ToolTip="正则表达式 (regex)" Foreground="#C9D2DE" VerticalAlignment="Center" Margin="0,0,10,0" Checked="OnOptionChanged" Unchecked="OnOptionChanged" />
                     <Button Content="空间 Top" Click="OnToolSpace" Style="{StaticResource ChipBtn}" VerticalAlignment="Center" />
                     <Button Content="重复文件" Click="OnToolDup" Style="{StaticResource ChipBtn}" VerticalAlignment="Center" />
                     <Button Content="垃圾清理" Click="OnToolJunk" Style="{StaticResource ChipBtn}" VerticalAlignment="Center" />

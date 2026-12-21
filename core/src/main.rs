@@ -21,13 +21,15 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
-const MAGIC: &[u8; 8] = b"PCLIDX01";
+const MAGIC: &[u8; 8] = b"PCLIDX02";
 
 #[derive(Clone)]
 struct Entry {
     rel: String,
     size: u64,
     mtime: u64,
+    ctime: u64,
+    atime: u64,
     is_dir: bool,
 }
 
@@ -133,8 +135,10 @@ fn build_index(roots: &[PathBuf], threads: usize) -> Index {
                                 .unwrap_or_else(|| p.to_string_lossy().to_string());
                             if rel.is_empty() { continue; }
                             let mtime = md.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map(|d| d.as_secs()).unwrap_or(0);
+                            let ctime = md.created().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map(|d| d.as_secs()).unwrap_or(mtime);
+                            let atime = md.accessed().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map(|d| d.as_secs()).unwrap_or(mtime);
                             let size = if is_dir { 0 } else { md.len() };
-                            local.push(Entry { rel, size, mtime, is_dir });
+                            local.push(Entry { rel, size, mtime, ctime, atime, is_dir });
                             if is_dir { subdirs.push(p); }
                         }
                     }
@@ -182,6 +186,8 @@ fn save_index(idx: &Index) -> std::io::Result<()> {
         w.write_all(&[if e.is_dir { 1u8 } else { 0u8 }])?;
         w.write_all(&e.size.to_le_bytes())?;
         w.write_all(&e.mtime.to_le_bytes())?;
+        w.write_all(&e.ctime.to_le_bytes())?;
+        w.write_all(&e.atime.to_le_bytes())?;
         write_str(&mut w, &e.rel)?;
     }
     w.flush()?;
@@ -210,7 +216,7 @@ fn load_index() -> std::io::Result<Index> {
     let mut r = BufReader::with_capacity(1 << 20, f);
     let mut magic = [0u8; 8];
     r.read_exact(&mut magic)?;
-    if &magic != MAGIC { return Err(std::io::Error::new(std::io::ErrorKind::InvalidData, "bad index magic")); }
+    if &magic != MAGIC { return Err(std::io::Error::new(std::io::ErrorKind::InvalidData, "索引格式已升级，请重建索引（pcl index 或 F5）")); }
     let mut b8 = [0u8; 8];
     r.read_exact(&mut b8)?;
     let built_at = u64::from_le_bytes(b8);
@@ -226,27 +232,208 @@ fn load_index() -> std::io::Result<Index> {
         let size = u64::from_le_bytes(s8);
         r.read_exact(&mut s8)?;
         let mtime = u64::from_le_bytes(s8);
+        r.read_exact(&mut s8)?;
+        let ctime = u64::from_le_bytes(s8);
+        r.read_exact(&mut s8)?;
+        let atime = u64::from_le_bytes(s8);
         let rel = read_str(&mut r)?;
-        entries.push(Entry { rel, size, mtime, is_dir: t[0] == 1 });
+        entries.push(Entry { rel, size, mtime, ctime, atime, is_dir: t[0] == 1 });
     }
     Ok(Index { root, built_at, entries })
 }
 
-// ------------------------------------------------------------------ query
+// ------------------------------------------------------------------ query engine (Everything-compatible core)
 
-#[derive(Default, Clone)]
+#[derive(Clone)]
+enum RNode {
+    Ch(char), Any, Class(Vec<(char, char)>, bool), Start, End,
+    Seq(Vec<RNode>), Alt(Vec<RNode>), Rep(Box<RNode>, usize, Option<usize>),
+}
+
+struct RParser { p: Vec<char>, i: usize }
+
+impl RParser {
+    fn new(s: &str) -> Self { RParser { p: s.chars().collect(), i: 0 } }
+    fn peek(&self) -> Option<char> { self.p.get(self.i).copied() }
+    fn bump(&mut self) -> Option<char> { let c = self.peek(); if c.is_some() { self.i += 1; } c }
+    fn parse_alt(&mut self) -> Vec<RNode> {
+        let mut alts: Vec<Vec<RNode>> = vec![self.parse_seq()];
+        while self.peek() == Some('|') { self.i += 1; alts.push(self.parse_seq()); }
+        if alts.len() == 1 { alts.pop().unwrap() } else { vec![RNode::Alt(alts.into_iter().map(RNode::Seq).collect())] }
+    }
+    fn parse_seq(&mut self) -> Vec<RNode> {
+        let mut nodes = Vec::new();
+        while let Some(c) = self.peek() {
+            if c == '|' || c == ')' { break; }
+            if let Some(n) = self.parse_atom() { nodes.push(self.parse_quant(n)); }
+        }
+        nodes
+    }
+    fn parse_quant(&mut self, node: RNode) -> RNode {
+        match self.peek() {
+            Some('*') => { self.i += 1; self.parse_quant(RNode::Rep(Box::new(node), 0, None)) }
+            Some('+') => { self.i += 1; self.parse_quant(RNode::Rep(Box::new(node), 1, None)) }
+            Some('?') => { self.i += 1; self.parse_quant(RNode::Rep(Box::new(node), 0, Some(1))) }
+            Some('{') => {
+                let save = self.i;
+                self.i += 1;
+                let mut a = String::new();
+                while let Some(c) = self.peek() { if c.is_ascii_digit() { a.push(c); self.i += 1; } else { break; } }
+                let mut b: Option<String> = None;
+                if self.peek() == Some(',') {
+                    self.i += 1;
+                    let mut t = String::new();
+                    while let Some(c) = self.peek() { if c.is_ascii_digit() { t.push(c); self.i += 1; } else { break; } }
+                    b = Some(t);
+                }
+                if self.peek() == Some('}') && !a.is_empty() {
+                    self.i += 1;
+                    let min: usize = a.parse().unwrap_or(0);
+                    let max = match b { Some(t) if t.is_empty() => None, Some(t) => t.parse().ok(), None => Some(min) };
+                    return RNode::Rep(Box::new(node), min, max);
+                } else { self.i = save; }
+                node
+            }
+            _ => node,
+        }
+    }
+    fn parse_atom(&mut self) -> Option<RNode> {
+        let c = self.bump()?;
+        match c {
+            '^' => Some(RNode::Start),
+            '$' => Some(RNode::End),
+            '.' => Some(RNode::Any),
+            '(' => {
+                let mut inner = self.parse_alt();
+                if self.peek() == Some(')') { self.i += 1; }
+                if inner.len() == 1 { Some(inner.pop().unwrap()) } else { Some(RNode::Seq(inner)) }
+            }
+            '[' => Some(self.parse_class()),
+            '\\' => {
+                let d = self.bump()?;
+                Some(match d {
+                    'd' => RNode::Class(vec![('0', '9')], false),
+                    'D' => RNode::Class(vec![('0', '9')], true),
+                    'w' => RNode::Class(vec![('a', 'z'), ('A', 'Z'), ('0', '9'), ('_', '_')], false),
+                    'W' => RNode::Class(vec![('a', 'z'), ('A', 'Z'), ('0', '9'), ('_', '_')], true),
+                    's' => RNode::Class(vec![(' ', ' '), ('\t', '\t')], false),
+                    'S' => RNode::Class(vec![(' ', ' '), ('\t', '\t')], true),
+                    'n' => RNode::Ch('\n'),
+                    't' => RNode::Ch('\t'),
+                    other => RNode::Ch(other),
+                })
+            }
+            other => Some(RNode::Ch(other)),
+        }
+    }
+    fn parse_class(&mut self) -> RNode {
+        let mut neg = false;
+        if self.peek() == Some('^') { neg = true; self.i += 1; }
+        let mut ranges: Vec<(char, char)> = Vec::new();
+        while let Some(c) = self.peek() {
+            if c == ']' { self.i += 1; break; }
+            self.i += 1;
+            let ch = if c == '\\' {
+                match self.bump() {
+                    Some('d') => { ranges.push(('0', '9')); continue; }
+                    Some('w') => { ranges.extend([('a', 'z'), ('A', 'Z'), ('0', '9'), ('_', '_')]); continue; }
+                    Some('s') => { ranges.extend([(' ', ' '), ('\t', '\t')]); continue; }
+                    Some(x) => x,
+                    None => break,
+                }
+            } else { c };
+            if self.peek() == Some('-') && self.p.get(self.i + 1).copied() != Some(']') {
+                self.i += 1;
+                if let Some(end_c) = self.bump() { ranges.push((ch, end_c)); } else { ranges.push((ch, ch)); }
+            } else {
+                ranges.push((ch, ch));
+            }
+        }
+        RNode::Class(ranges, neg)
+    }
+}
+
+fn m_seq(nodes: &[RNode], t: &[char], pos: usize, k: &mut dyn FnMut(usize) -> bool) -> bool {
+    match nodes.split_first() {
+        None => k(pos),
+        Some((n, rest)) => m_node(n, t, pos, &mut |p2| m_seq(rest, t, p2, k)),
+    }
+}
+
+fn m_rep(inner: &RNode, t: &[char], pos: usize, min: usize, max: Option<usize>, count: usize, k: &mut dyn FnMut(usize) -> bool) -> bool {
+    let can_more = max.map_or(true, |m| count < m) && count < 64;
+    if count >= min {
+        if can_more {
+            if m_node_c(inner, t, pos, &mut |p2| {
+                if p2 == pos { return false; }
+                m_rep(inner, t, p2, min, max, count + 1, k)
+            }) { return true; }
+        }
+        return k(pos);
+    }
+    if can_more {
+        return m_node_c(inner, t, pos, &mut |p2| {
+            if p2 == pos { return false; }
+            m_rep(inner, t, p2, min, max, count + 1, k)
+        });
+    }
+    false
+}
+
+fn m_node(n: &RNode, t: &[char], pos: usize, k: &mut dyn FnMut(usize) -> bool) -> bool {
+    m_node_c(n, t, pos, k)
+}
+
+fn m_node_c(n: &RNode, t: &[char], pos: usize, k: &mut dyn FnMut(usize) -> bool) -> bool {
+    match n {
+        RNode::Ch(c) => pos < t.len() && t[pos] == *c && k(pos + 1),
+        RNode::Any => pos < t.len() && k(pos + 1),
+        RNode::Class(ranges, neg) => {
+            if pos >= t.len() { return false; }
+            let c = t[pos];
+            let mut hit = false;
+            for (a, b) in ranges { if c >= *a && c <= *b { hit = true; break; } }
+            if hit != *neg { k(pos + 1) } else { false }
+        }
+        RNode::Start => pos == 0 && k(pos),
+        RNode::End => pos == t.len() && k(pos),
+        RNode::Seq(v) => m_seq(v, t, pos, k),
+        RNode::Alt(v) => { for x in v { if m_node_c(x, t, pos, k) { return true; } } false }
+        RNode::Rep(inner, min, max) => m_rep(inner, t, pos, *min, *max, 0, k),
+    }
+}
+
+fn regex_search(nodes: &[RNode], text: &str) -> bool {
+    let chars: Vec<char> = text.chars().collect();
+    let anchored = matches!(nodes.first(), Some(RNode::Seq(v)) if matches!(v.first(), Some(RNode::Start)) || v.is_empty())
+        || matches!(nodes.first(), Some(RNode::Start));
+    let max_start = if anchored { 0 } else { chars.len() };
+    for start in 0..=max_start {
+        if m_seq(nodes, &chars, start, &mut |_| true) { return true; }
+    }
+    false
+}
+
+#[derive(Clone)]
+enum TermKind { Text, Name, Path, Ext, Size, DateM, DateC, DateA, IsFile, IsDir, Len, Empty, Regex }
+
+#[derive(Clone)]
+struct Term {
+    kind: TermKind,
+    text: String,
+    min: u64,
+    max: u64,
+    nodes: Vec<RNode>,
+}
+
+#[derive(Clone)]
+enum Expr { Term(Term), And(Vec<Expr>), Or(Vec<Expr>), Not(Box<Expr>) }
+
+#[derive(Clone)]
 struct Query {
-    ands: Vec<String>,
-    nots: Vec<String>,
-    exts: Vec<String>,
-    name_incs: Vec<String>,
-    path_incs: Vec<String>,
-    min_size: Option<u64>,
-    max_size: Option<u64>,
-    files_only: bool,
-    dirs_only: bool,
-    min_mtime: Option<u64>,
-    max_mtime: Option<u64>,
+    root: Expr,
+    case_sensitive: bool,
+    whole_word: bool,
 }
 
 fn parse_size(s: &str) -> Option<u64> {
@@ -256,23 +443,19 @@ fn parse_size(s: &str) -> Option<u64> {
     let mut num: &str = &up;
     let mut mult: u64 = 1;
     for (u, m) in units {
-        if up.ends_with(u) {
-            num = &up[..up.len() - u.len()];
-            mult = m;
-            break;
-        }
+        if up.ends_with(u) { num = &up[..up.len() - u.len()]; mult = m; break; }
     }
     let v: f64 = num.trim().parse().ok()?;
     if v < 0.0 { return None; }
     Some((v * mult as f64) as u64)
 }
 
-fn parse_size_cond(s: &str, q: &mut Query) -> bool {
+fn parse_range(s: &str, p: impl Fn(&str) -> Option<u64>) -> Option<(u64, u64)> {
     let s = s.trim();
     if let Some((a, b)) = s.split_once("..") {
-        if let Some(lo) = parse_size(a) { q.min_size = Some(lo); }
-        if let Some(hi) = parse_size(b) { q.max_size = Some(hi); }
-        return true;
+        let lo = p(a).unwrap_or(0);
+        let hi = p(b).unwrap_or(u64::MAX);
+        return Some((lo, hi));
     }
     let (op, rest) = if let Some(r) = s.strip_prefix(">=") { (">=", r) }
         else if let Some(r) = s.strip_prefix("<=") { ("<=", r) }
@@ -280,16 +463,14 @@ fn parse_size_cond(s: &str, q: &mut Query) -> bool {
         else if let Some(r) = s.strip_prefix('<') { ("<", r) }
         else if let Some(r) = s.strip_prefix('=') { ("=", r) }
         else { ("=", s) };
-    let v = match parse_size(rest) { Some(v) => v, None => return false };
-    match op {
-        ">" => q.min_size = Some(v.saturating_add(1)),
-        ">=" => q.min_size = Some(v),
-        "<" => q.max_size = Some(v.saturating_sub(1)),
-        "<=" => q.max_size = Some(v),
-        "=" => { q.min_size = Some(v); q.max_size = Some(v); }
-        _ => {}
-    }
-    true
+    let v = p(rest)?;
+    Some(match op {
+        ">" => (v.saturating_add(1), u64::MAX),
+        ">=" => (v, u64::MAX),
+        "<" => (0, v.saturating_sub(1)),
+        "<=" => (0, v),
+        _ => (v, v),
+    })
 }
 
 fn days_from_civil(y: i64, m: u32, d: u32) -> i64 {
@@ -305,76 +486,161 @@ fn days_from_civil(y: i64, m: u32, d: u32) -> i64 {
 fn parse_date(s: &str) -> Option<u64> {
     let now = unix_now();
     match s.to_lowercase().as_str() {
-        "today" => {
-            let days = (now / 86400) as i64;
-            Some((days * 86400) as u64)
-        }
+        "today" => Some(((now / 86400) * 86400) as u64),
+        "yesterday" => Some(((now / 86400 - 1) * 86400) as u64),
         "week" => Some(now.saturating_sub(7 * 86400)),
         "month" => Some(now.saturating_sub(30 * 86400)),
+        "year" => Some(now.saturating_sub(365 * 86400)),
         _ => {
             let parts: Vec<&str> = s.split('-').collect();
             if parts.len() == 3 {
                 let y: i64 = parts[0].parse().ok()?;
                 let m: u32 = parts[1].parse().ok()?;
                 let d: u32 = parts[2].parse().ok()?;
-                let days = days_from_civil(y, m, d);
-                Some((days * 86400).max(0) as u64)
+                Some((days_from_civil(y, m, d) * 86400).max(0) as u64)
             } else { None }
         }
     }
 }
 
-fn parse_date_cond(s: &str, q: &mut Query) -> bool {
-    let s = s.trim();
-    let (op, rest) = if let Some(r) = s.strip_prefix(">=") { (">=", r) }
-        else if let Some(r) = s.strip_prefix("<=") { ("<=", r) }
-        else if let Some(r) = s.strip_prefix('>') { (">", r) }
-        else if let Some(r) = s.strip_prefix('<') { ("<", r) }
-        else { (">=", s) };
-    let v = match parse_date(rest) { Some(v) => v, None => return false };
-    match op {
-        ">" => q.min_mtime = Some(v + 1),
-        ">=" => q.min_mtime = Some(v),
-        "<" => q.max_mtime = Some(v.saturating_sub(1)),
-        "<=" => q.max_mtime = Some(v),
-        _ => {}
+#[derive(Clone)]
+enum Tok { LP, RP, Or, Not, Term(String) }
+
+fn tokenize(q: &str) -> Vec<Tok> {
+    let chars: Vec<char> = q.chars().collect();
+    let mut out: Vec<Tok> = Vec::new();
+    let mut i = 0;
+    while i < chars.len() {
+        let c = chars[i];
+        if c.is_whitespace() { i += 1; continue; }
+        match c {
+            '(' | '<' => { out.push(Tok::LP); i += 1; }
+            ')' | '>' => { out.push(Tok::RP); i += 1; }
+            '|' => { out.push(Tok::Or); i += 1; }
+            '!' => { out.push(Tok::Not); i += 1; }
+            '"' => {
+                i += 1;
+                let mut s = String::new();
+                while i < chars.len() && chars[i] != '"' { s.push(chars[i]); i += 1; }
+                if i < chars.len() { i += 1; }
+                if !s.is_empty() { out.push(Tok::Term(s)); }
+            }
+            '-' if i + 1 < chars.len() && !chars[i + 1].is_ascii_digit() && chars[i + 1] != '.' => {
+                out.push(Tok::Not); i += 1;
+            }
+            _ => {
+                let mut s = String::new();
+                while i < chars.len() {
+                    let ch = chars[i];
+                    if ch.is_whitespace() || ch == '(' || ch == ')' || ch == '|' || ch == '!' { break; }
+                    if s.is_empty() && (ch == '<' || ch == '>') {
+                        let nxt = chars.get(i + 1).copied().unwrap_or(' ');
+                        if nxt != '=' && nxt != ' ' { break; }
+                    }
+                    s.push(ch); i += 1;
+                }
+                if !s.is_empty() { out.push(Tok::Term(s)); }
+            }
+        }
     }
-    true
+    out
 }
 
-fn parse_query(text: &str) -> Query {
-    let mut q = Query::default();
-    for raw in text.split_whitespace() {
-        let tok = raw.to_string();
-        if let Some(rest) = tok.strip_prefix('!').or_else(|| tok.strip_prefix('-')) {
-            if !rest.is_empty() { q.nots.push(rest.to_lowercase()); }
-            continue;
+struct QParser { toks: Vec<Tok>, i: usize, case_sensitive: bool, whole_word: bool }
+
+impl QParser {
+    fn peek(&self) -> Option<&Tok> { self.toks.get(self.i) }
+    fn parse_or(&mut self) -> Expr {
+        let mut parts = vec![self.parse_and()];
+        while matches!(self.peek(), Some(Tok::Or)) { self.i += 1; parts.push(self.parse_and()); }
+        if parts.len() == 1 { parts.pop().unwrap() } else { Expr::Or(parts) }
+    }
+    fn parse_and(&mut self) -> Expr {
+        let mut parts = Vec::new();
+        loop {
+            match self.peek() {
+                None | Some(Tok::RP) | Some(Tok::Or) => break,
+                _ => parts.push(self.parse_unary()),
+            }
         }
-        let lower = tok.to_lowercase();
-        if let Some(v) = lower.strip_prefix("ext:") {
-            for part in v.split(';') {
-                let p = part.trim().trim_start_matches('.').to_string();
-                if !p.is_empty() { q.exts.push(p); }
+        if parts.is_empty() { Expr::And(vec![]) }
+        else if parts.len() == 1 { parts.pop().unwrap() }
+        else { Expr::And(parts) }
+    }
+    fn parse_unary(&mut self) -> Expr {
+        match self.peek().cloned() {
+            Some(Tok::Not) => { self.i += 1; Expr::Not(Box::new(self.parse_unary())) }
+            Some(Tok::LP) => {
+                self.i += 1;
+                let e = self.parse_or();
+                if matches!(self.peek(), Some(Tok::RP)) { self.i += 1; }
+                e
             }
-        } else if let Some(v) = lower.strip_prefix("size:") {
-            if !parse_size_cond(v, &mut q) { q.ands.push(v.to_string()); }
-        } else if let Some(v) = lower.strip_prefix("name:") {
-            if !v.is_empty() { q.name_incs.push(v.to_string()); }
-        } else if let Some(v) = lower.strip_prefix("path:") {
-            if !v.is_empty() { q.path_incs.push(v.to_string()); }
-        } else if let Some(v) = lower.strip_prefix("date:") {
-            if !parse_date_cond(v, &mut q) { q.ands.push(v.to_string()); }
-        } else if let Some(v) = lower.strip_prefix("is:") {
-            match v {
-                "file" => q.files_only = true,
-                "dir" | "folder" => q.dirs_only = true,
-                _ => q.ands.push(lower.clone()),
-            }
-        } else {
-            q.ands.push(lower);
+            Some(Tok::Term(t)) => { self.i += 1; self.parse_term(t) }
+            Some(Tok::Or) => { self.i += 1; self.parse_and() }
+            _ => { self.i += 1; Expr::And(vec![]) }
         }
     }
-    q
+    fn parse_term(&mut self, raw: String) -> Expr {
+        let low = raw.to_lowercase();
+        if low == "case:" { self.case_sensitive = true; return Expr::And(vec![]); }
+        if low == "whole:" || low == "ww:" { self.whole_word = true; return Expr::And(vec![]); }
+        let t = |kind, text: String, min, max| Expr::Term(Term { kind, text, min, max, nodes: Vec::new() });
+        if low.starts_with("regex:") {
+            let pat = raw[6..].to_string();
+            let pat2 = if self.case_sensitive { pat } else { pat.to_lowercase() };
+            let mut rp = RParser::new(&pat2);
+            let nodes = rp.parse_alt();
+            return Expr::Term(Term { kind: TermKind::Regex, text: pat2, min: 0, max: 0, nodes });
+        }
+        if let Some((k, v)) = raw.split_once(':') {
+            let kl = k.to_lowercase();
+            match kl.as_str() {
+                "ext" => {
+                    let exts: Vec<String> = v.split(';').map(|x| x.trim().trim_start_matches('.').to_string()).filter(|x| !x.is_empty()).collect();
+                    if !exts.is_empty() {
+                        let mut parts: Vec<Expr> = exts.into_iter().map(|e| t(TermKind::Ext, e, 0, 0)).collect();
+                        return if parts.len() == 1 { parts.pop().unwrap() } else { Expr::Or(parts) };
+                    }
+                }
+                "size" => { if let Some((lo, hi)) = parse_range(v, parse_size) { return t(TermKind::Size, String::new(), lo, hi); } }
+                "name" => return t(TermKind::Name, v.to_string(), 0, 0),
+                "path" => return t(TermKind::Path, v.to_string(), 0, 0),
+                "date" | "dm" => { if let Some((lo, hi)) = parse_range(v, parse_date) { return t(TermKind::DateM, String::new(), lo, hi); } }
+                "dc" => { if let Some((lo, hi)) = parse_range(v, parse_date) { return t(TermKind::DateC, String::new(), lo, hi); } }
+                "da" => { if let Some((lo, hi)) = parse_range(v, parse_date) { return t(TermKind::DateA, String::new(), lo, hi); } }
+                "is" | "type" => match v.to_lowercase().as_str() {
+                    "file" | "files" => return t(TermKind::IsFile, String::new(), 0, 0),
+                    "dir" | "folder" | "folders" | "directory" => return t(TermKind::IsDir, String::new(), 0, 0),
+                    _ => {}
+                },
+                "files" => return t(TermKind::IsFile, String::new(), 0, 0),
+                "folders" => return t(TermKind::IsDir, String::new(), 0, 0),
+                "len" => { if let Some((lo, hi)) = parse_range(v, |x| x.trim().parse::<u64>().ok()) { return t(TermKind::Len, String::new(), lo, hi); } }
+                "empty" => return t(TermKind::Empty, String::new(), 0, 0),
+                _ => {}
+            }
+        }
+        t(TermKind::Text, raw, 0, 0)
+    }
+}
+
+fn parse_query(text: &str, force_case: bool, force_whole: bool, regex_all: bool) -> Query {
+    let pre_case = force_case || text.split_whitespace().any(|x| x.eq_ignore_ascii_case("case:"));
+    let pre_whole = force_whole || text.split_whitespace().any(|x| x.eq_ignore_ascii_case("whole:") || x.eq_ignore_ascii_case("ww:"));
+    if regex_all {
+        let pat = text.trim().to_string();
+        let pat2 = if pre_case { pat } else { pat.to_lowercase() };
+        let nodes = if pat2.is_empty() { vec![] } else { RParser::new(&pat2).parse_alt() };
+        let root = if pat2.is_empty() { Expr::And(vec![]) } else {
+            Expr::Term(Term { kind: TermKind::Regex, text: pat2, min: 0, max: 0, nodes })
+        };
+        return Query { root, case_sensitive: pre_case, whole_word: pre_whole };
+    }
+    let toks = tokenize(text);
+    let mut p = QParser { toks, i: 0, case_sensitive: pre_case, whole_word: pre_whole };
+    let root = p.parse_or();
+    Query { root, case_sensitive: p.case_sensitive, whole_word: p.whole_word }
 }
 
 fn wildcard_match(pat: &str, text: &str) -> bool {
@@ -383,56 +649,110 @@ fn wildcard_match(pat: &str, text: &str) -> bool {
     let (mut pi, mut ti) = (0usize, 0usize);
     let (mut star, mut match_i) = (usize::MAX, 0usize);
     while ti < t.len() {
-        if pi < p.len() && (p[pi] == '?' || p[pi] == t[ti]) {
-            pi += 1; ti += 1;
-        } else if pi < p.len() && p[pi] == '*' {
-            star = pi; match_i = ti; pi += 1;
-        } else if star != usize::MAX {
-            pi = star + 1; match_i += 1; ti = match_i;
-        } else {
-            return false;
-        }
+        if pi < p.len() && (p[pi] == '?' || p[pi] == t[ti]) { pi += 1; ti += 1; }
+        else if pi < p.len() && p[pi] == '*' { star = pi; match_i = ti; pi += 1; }
+        else if star != usize::MAX { pi = star + 1; match_i += 1; ti = match_i; }
+        else { return false; }
     }
     while pi < p.len() && p[pi] == '*' { pi += 1; }
     pi == p.len()
 }
 
-fn matches_any(pat: &str, name: &str, rel: &str) -> bool {
+fn is_word_char(c: char) -> bool { c.is_alphanumeric() || c == '_' }
+
+fn contains_whole(hay: &str, needle: &str) -> bool {
+    if needle.is_empty() { return true; }
+    let h: Vec<char> = hay.chars().collect();
+    let n: Vec<char> = needle.chars().collect();
+    if n.len() > h.len() { return false; }
+    for start in 0..=h.len() - n.len() {
+        if h[start..start + n.len()] == n[..] {
+            let before_ok = start == 0 || !is_word_char(h[start - 1]);
+            let after_ok = start + n.len() == h.len() || !is_word_char(h[start + n.len()]);
+            if before_ok && after_ok { return true; }
+        }
+    }
+    false
+}
+
+struct Ev<'a> {
+    e: &'a Entry,
+    name_o: &'a str,
+    rel_o: &'a str,
+    name_l: String,
+    rel_l: String,
+    case_sensitive: bool,
+    whole: bool,
+}
+
+fn text_hit(pat_raw: &str, hay_o: &str, hay_l: &str, case_sensitive: bool, whole: bool) -> bool {
+    let pat = if case_sensitive { pat_raw.to_string() } else { pat_raw.to_lowercase() };
+    let hay = if case_sensitive { hay_o } else { hay_l };
     if pat.contains('*') || pat.contains('?') {
-        wildcard_match(pat, name) || wildcard_match(pat, rel)
+        wildcard_match(&pat, hay)
+    } else if whole {
+        contains_whole(hay, &pat)
     } else {
-        name.contains(pat) || rel.contains(pat)
+        hay.contains(&pat)
     }
 }
 
-fn matches(e: &Entry, q: &Query) -> bool {
-    let rel_lower = e.rel.to_lowercase();
-    let name = rel_lower.rsplit(['\\', '/']).next().unwrap_or(&rel_lower);
-    if q.files_only && e.is_dir { return false; }
-    if q.dirs_only && !e.is_dir { return false; }
-    if let Some(lo) = q.min_size { if e.size < lo { return false; } }
-    if let Some(hi) = q.max_size { if e.size > hi { return false; } }
-    if let Some(t) = q.min_mtime { if e.mtime < t { return false; } }
-    if let Some(t) = q.max_mtime { if e.mtime > t { return false; } }
-    if !q.exts.is_empty() {
-        let ext = name.rsplit_once('.').map(|(_, x)| x).unwrap_or("");
-        if !q.exts.iter().any(|x| x == ext) { return false; }
+fn eval(expr: &Expr, ev: &Ev) -> bool {
+    match expr {
+        Expr::And(v) => v.iter().all(|x| eval(x, ev)),
+        Expr::Or(v) => v.iter().any(|x| eval(x, ev)),
+        Expr::Not(x) => !eval(x, ev),
+        Expr::Term(t) => eval_term(t, ev),
     }
-    for n in &q.name_incs {
-        if (n.contains('*') || n.contains('?')) {
-            if !wildcard_match(n, name) { return false; }
-        } else if !name.contains(n.as_str()) { return false; }
+}
+
+fn eval_term(t: &Term, ev: &Ev) -> bool {
+    let e = ev.e;
+    match t.kind {
+        TermKind::Text => text_hit(&t.text, ev.name_o, &ev.name_l, ev.case_sensitive, ev.whole)
+            || text_hit(&t.text, ev.rel_o, &ev.rel_l, ev.case_sensitive, ev.whole),
+        TermKind::Name => text_hit(&t.text, ev.name_o, &ev.name_l, ev.case_sensitive, ev.whole),
+        TermKind::Path => text_hit(&t.text, ev.rel_o, &ev.rel_l, ev.case_sensitive, ev.whole),
+        TermKind::Ext => {
+            let name = if ev.case_sensitive { ev.name_o } else { &ev.name_l };
+            let ext = name.rsplit_once('.').map(|(_, x)| x).unwrap_or("");
+            if ev.case_sensitive { ext == t.text } else { ext.eq_ignore_ascii_case(&t.text) }
+        }
+        TermKind::Size => e.size >= t.min && e.size <= t.max,
+        TermKind::DateM => e.mtime >= t.min && e.mtime <= t.max,
+        TermKind::DateC => e.ctime >= t.min && e.ctime <= t.max,
+        TermKind::DateA => e.atime >= t.min && e.atime <= t.max,
+        TermKind::IsFile => !e.is_dir,
+        TermKind::IsDir => e.is_dir,
+        TermKind::Len => {
+            let n = ev.name_o.chars().count() as u64;
+            n >= t.min && n <= t.max
+        }
+        TermKind::Empty => !e.is_dir && e.size == 0,
+        TermKind::Regex => {
+            if ev.case_sensitive {
+                regex_search(&t.nodes, ev.name_o) || regex_search(&t.nodes, ev.rel_o)
+            } else {
+                regex_search(&t.nodes, &ev.name_l) || regex_search(&t.nodes, &ev.rel_l)
+            }
+        }
     }
-    for p in &q.path_incs {
-        if (p.contains('*') || p.contains('?')) {
-            if !wildcard_match(p, &rel_lower) { return false; }
-        } else if !rel_lower.contains(p.as_str()) { return false; }
-    }
-    for a in &q.ands {
-        if !matches_any(a, name, &rel_lower) { return false; }
-    }
-    for n in &q.nots { if rel_lower.contains(n.as_str()) { return false; } }
-    true
+}
+
+fn entry_matches(e: &Entry, q: &Query) -> bool {
+    let name_o = e.rel.rsplit(['\\', '/']).next().unwrap_or(&e.rel);
+    let name_l = if q.case_sensitive { String::new() } else { name_o.to_lowercase() };
+    let rel_l = if q.case_sensitive { String::new() } else { e.rel.to_lowercase() };
+    let ev = Ev {
+        e,
+        name_o,
+        rel_o: &e.rel,
+        name_l,
+        rel_l,
+        case_sensitive: q.case_sensitive,
+        whole: q.whole_word,
+    };
+    eval(&q.root, &ev)
 }
 
 // ------------------------------------------------------------------ time format
@@ -768,10 +1088,9 @@ fn default_root() -> PathBuf {
     { p }
 }
 
-fn run_query_json(idx: &Index, expr: &str, sort: &str, desc: bool, limit: usize) -> String {
+fn run_query_json(idx: &Index, expr: &str, sort: &str, desc: bool, limit: usize, flags: &Query) -> String {
     let t0 = Instant::now();
-    let q = parse_query(expr);
-    let mut hits: Vec<&Entry> = idx.entries.iter().filter(|e| matches(e, &q)).collect();
+    let mut hits: Vec<&Entry> = idx.entries.iter().filter(|e| entry_matches(e, flags)).collect();
     match sort {
         "size" => hits.sort_by(|a, b| a.size.cmp(&b.size).then_with(|| a.rel.cmp(&b.rel))),
         "date" => hits.sort_by(|a, b| a.mtime.cmp(&b.mtime).then_with(|| a.rel.cmp(&b.rel))),
@@ -825,13 +1144,15 @@ fn cmd_serve() {
     for line in stdin.lock().lines() {
         let line = match line { Ok(l) => l, Err(_) => break };
         if line.trim().is_empty() { continue; }
-        let parts: Vec<&str> = line.splitn(4, '\t').collect();
-        let (sort, desc, limit, expr) = match parts.len() {
-            4 => (parts[0], parts[1] == "1", parts[2].parse::<usize>().unwrap_or(500), parts[3]),
-            1 => ("name", false, 500usize, parts[0]),
-            _ => ("name", false, 500usize, ""),
+        let parts: Vec<&str> = line.splitn(5, '\t').collect();
+        let (sort, desc, limit, parts_flags, expr): (&str, bool, usize, &str, &str) = match parts.len() {
+            5 => (parts[0], parts[1] == "1", parts[2].parse::<usize>().unwrap_or(500), parts[3], parts[4]),
+            4 => (parts[0], parts[1] == "1", parts[2].parse::<usize>().unwrap_or(500), "", parts[3]),
+            1 => ("name", false, 500usize, "", parts[0]),
+            _ => ("name", false, 500usize, "", ""),
         };
-        let resp = run_query_json(&idx, expr, sort, desc, limit);
+        let q = parse_query(expr, parts_flags.contains('c'), parts_flags.contains('w'), parts_flags.contains('r'));
+        let resp = run_query_json(&idx, expr, sort, desc, limit, &q);
         let _ = writeln!(out, "{}", resp);
         let _ = out.flush();
     }
@@ -900,6 +1221,9 @@ fn cmd_query(args: &[String]) {
     let mut limit: usize = 0;
     let mut json = false;
     let mut stats = false;
+    let mut force_case = false;
+    let mut force_whole = false;
+    let mut regex_all = false;
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
@@ -908,6 +1232,9 @@ fn cmd_query(args: &[String]) {
             "--limit" | "-n" => { if i + 1 < args.len() { limit = args[i + 1].parse().unwrap_or(0); i += 2; } else { i += 1; } }
             "--json" => { json = true; i += 1; }
             "--stats" => { stats = true; i += 1; }
+            "--case" => { force_case = true; i += 1; }
+            "--whole" => { force_whole = true; i += 1; }
+            "--regex" => { regex_all = true; i += 1; }
             other => { if expr.is_empty() { expr = other.to_string(); } else { expr.push(' '); expr.push_str(other); } i += 1; }
         }
     }
@@ -916,8 +1243,8 @@ fn cmd_query(args: &[String]) {
         Err(e) => { eprintln!("未找到索引（先运行 pcl index）: {}", e); std::process::exit(1); }
     };
     let t0 = Instant::now();
-    let q = parse_query(&expr);
-    let mut hits: Vec<&Entry> = idx.entries.iter().filter(|e| matches(e, &q)).collect();
+    let q = parse_query(&expr, force_case, force_whole, regex_all);
+    let mut hits: Vec<&Entry> = idx.entries.iter().filter(|e| entry_matches(e, &q)).collect();
     match sort.as_str() {
         "size" => hits.sort_by(|a, b| a.size.cmp(&b.size).then_with(|| a.rel.cmp(&b.rel))),
         "date" => hits.sort_by(|a, b| a.mtime.cmp(&b.mtime).then_with(|| a.rel.cmp(&b.rel))),

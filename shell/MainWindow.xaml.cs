@@ -188,6 +188,11 @@ public partial class MainWindow : Window
 
     // ------------------------------------------------------------------ query / UI
 
+    private void OnOptionChanged(object sender, RoutedEventArgs e)
+    {
+        if (IsLoaded) _ = RunQueryAsync();
+    }
+
     private void OnSearchChanged(object sender, TextChangedEventArgs e)
     {
         _debounce.Stop();
@@ -202,7 +207,11 @@ public partial class MainWindow : Window
         try
         {
             var q = SearchBox.Text.Trim();
-            var line = $"{_sort}\t{(_desc ? "1" : "0")}\t{ShowLimit}\t{q}";
+            var flags = "";
+            if (CaseCheck.IsChecked == true) flags += "c";
+            if (WholeCheck.IsChecked == true) flags += "w";
+            if (RegexCheck.IsChecked == true) flags += "r";
+            var line = $"{_sort}\t{(_desc ? "1" : "0")}\t{ShowLimit}\t{flags}\t{q}";
             var json = await QueryRawAsync(line);
             Populate(json);
         }

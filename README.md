@@ -71,7 +71,7 @@ pcl query "name:report date:week !temp" --stats
 pcl info
 ```
 
-查询语法：普通词（名称/路径包含 AND）、`!词`/`-词` 排除、`ext:log;tmp`、`size:>100MB` / `size:10MB..1GB`、`name:`、`path:`（支持 `*` `?` 通配）、`date:today|week|month|>YYYY-MM-DD`、`is:file|dir`、`--sort size|name|date|path`、`--desc`、`--limit N`、`--json`、`--stats`。
+查询语法（对齐 Everything 核心）：空格 AND、`|` OR、`!`/`-` NOT、`( )`/`< >` 分组、`"带空格短语"`；`ext:log;tmp`、`size:>100MB`/`10MB..1GB`、`name:`、`path:`（全部支持 `*` `?` 通配）、`date:`/`dm:`、`dc:`（创建时间）、`da:`（访问时间）、`type:file|dir`、`len:`（文件名长度）、`empty:`（空文件）、`case:`（区分大小写）、`whole:`/`ww:`（全词）、`regex:pattern`（正则：`^ $ . * + ? {m,n} [] () | \d \w \s`）；CLI 选项 `--case` `--whole` `--regex`；PclSearch 工具栏有 **Aa / 全词 / 正则** 复选框，直接透传标志位。
 
 实测（本机，索引 790,743 条目）：查询返回 **65–165 ms**（含读取 106MB 索引文件），索引建立 3.15s（用户目录 35 万条目）/ 17.4s（全盘 79 万条目）。`pcl.exe` 会随 Windows 便携包一起发布。
 
