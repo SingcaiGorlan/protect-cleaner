@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>pctl</AssemblyName>
+    <RootNamespace>ProtectCleaner.Cli</RootNamespace>
+    <LangVersion>latest</LangVersion>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <Version>1.0.0</Version>
+    <Product>ProtectCleaner CLI</Product>
+    <Description>ProtectCleaner 命令行接口（pctl）</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\ui\Native.cs" Link="Shared\Native.cs" />
+    <Compile Include="..\ui\Models.cs" Link="Shared\Models.cs" />
+    <Compile Include="..\ui\Scanner.cs" Link="Shared\Scanner.cs" />
+    <Compile Include="..\ui\Cleaner.cs" Link="Shared\Cleaner.cs" />
+    <Compile Include="..\ui\DriverClient.cs" Link="Shared\DriverClient.cs" />
+    <Compile Include="..\ui\EventBus.cs" Link="Shared\EventBus.cs" />
+    <Compile Include="..\ui\Settings.cs" Link="Shared\Settings.cs" />
+    <Compile Include="..\ui\UpdateModels.cs" Link="Shared\UpdateModels.cs" />
+    <Compile Include="..\ui\UpdateService.cs" Link="Shared\UpdateService.cs" />
+  </ItemGroup>
+
+</Project>

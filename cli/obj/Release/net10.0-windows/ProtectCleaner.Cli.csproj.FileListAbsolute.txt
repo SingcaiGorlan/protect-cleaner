@@ -1,0 +1,15 @@
+C:\Users\Gorlan\Desktop\protect-cleaner\cli\bin\Release\net10.0-windows\pctl.exe
+C:\Users\Gorlan\Desktop\protect-cleaner\cli\bin\Release\net10.0-windows\pctl.deps.json
+C:\Users\Gorlan\Desktop\protect-cleaner\cli\bin\Release\net10.0-windows\pctl.runtimeconfig.json
+C:\Users\Gorlan\Desktop\protect-cleaner\cli\bin\Release\net10.0-windows\pctl.dll
+C:\Users\Gorlan\Desktop\protect-cleaner\cli\bin\Release\net10.0-windows\pctl.pdb
+C:\Users\Gorlan\Desktop\protect-cleaner\cli\obj\Release\net10.0-windows\ProtectCleaner.Cli.GeneratedMSBuildEditorConfig.editorconfig
+C:\Users\Gorlan\Desktop\protect-cleaner\cli\obj\Release\net10.0-windows\ProtectCleaner.Cli.AssemblyInfoInputs.cache
+C:\Users\Gorlan\Desktop\protect-cleaner\cli\obj\Release\net10.0-windows\ProtectCleaner.Cli.AssemblyInfo.cs
+C:\Users\Gorlan\Desktop\protect-cleaner\cli\obj\Release\net10.0-windows\ProtectCleaner.Cli.csproj.CoreCompileInputs.cache
+C:\Users\Gorlan\Desktop\protect-cleaner\cli\obj\Release\net10.0-windows\ProtectCleaner.Cli.sourcelink.json
+C:\Users\Gorlan\Desktop\protect-cleaner\cli\obj\Release\net10.0-windows\pctl.dll
+C:\Users\Gorlan\Desktop\protect-cleaner\cli\obj\Release\net10.0-windows\refint\pctl.dll
+C:\Users\Gorlan\Desktop\protect-cleaner\cli\obj\Release\net10.0-windows\pctl.pdb
+C:\Users\Gorlan\Desktop\protect-cleaner\cli\obj\Release\net10.0-windows\ProtectCleaner.Cli.genruntimeconfig.cache
+C:\Users\Gorlan\Desktop\protect-cleaner\cli\obj\Release\net10.0-windows\ref\pctl.dll

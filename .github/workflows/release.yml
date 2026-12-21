@@ -1,0 +1,134 @@
+name: Release & Publish
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: '版本号（如 1.0.0）'
+        required: true
+      channel:
+        description: '发布频道'
+        required: true
+        default: 'stable'
+        type: choice
+        options:
+          - stable
+          - beta
+      notes:
+        description: '更新说明（纯文本，每行一条）'
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Resolve version / channel / notes
+        shell: pwsh
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          IN_VERSION: ${{ inputs.version }}
+          IN_CHANNEL: ${{ inputs.channel }}
+          IN_NOTES: ${{ inputs.notes }}
+        run: |
+          if ($env:EVENT_NAME -eq 'push') {
+            $version = $env:REF_NAME.TrimStart('v')
+            $channel = 'stable'
+            $notes = ''
+          } else {
+            $version = "$($env:IN_VERSION)".TrimStart('v')
+            $channel = if ($env:IN_CHANNEL) { $env:IN_CHANNEL } else { 'stable' }
+            $notes = "$($env:IN_NOTES)"
+          }
+          if ($version -notmatch '^\d+\.\d+\.\d+([\.\-][0-9A-Za-z\.\-]+)?$') {
+            throw "无效的版本号: $version"
+          }
+          if (-not $notes) {
+            $notes = @"
+          ProtectCleaner v$version
+          - Everything 风格 WPF 界面（6 套主题 + 紧凑/舒适密度）
+          - Rust 内核驱动 ProtectCleaner.sys（WDM / no_std，无 WDK、无 VS 构建）
+          - 命令行接口 pctl.exe（scan / clean / kill / driver / update / export）
+          - 发布-订阅事件总线 + 联网更新（清单源 + SHA-256 校验）
+          "@
+          }
+          "VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "CHANNEL=$channel" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "NOTES<<__NOTES_EOF__" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          $notes | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "__NOTES_EOF__" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          Write-Host "version=$version channel=$channel"
+
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Setup MSYS2 (mingw-w64 gcc)
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          update: false
+          install: mingw-w64-x86_64-gcc
+
+      - name: Add mingw to PATH
+        shell: pwsh
+        run: |
+          "C:\msys64\mingw64\bin" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+          & 'C:\msys64\mingw64\bin\gcc.exe' --version | Select-Object -First 1
+
+      - name: Add Rust GNU target
+        shell: pwsh
+        run: |
+          rustup toolchain install stable --profile minimal --no-self-update
+          rustup target add x86_64-pc-windows-gnu --toolchain stable
+          cargo --version
+
+      - name: Build kernel driver (Rust, no VS / no WDK)
+        shell: pwsh
+        run: ./driver/build.ps1 -MingwBin 'C:\msys64\mingw64\bin'
+
+      - name: Publish UI + CLI and package update
+        shell: pwsh
+        run: |
+          $base = "https://github.com/${{ github.repository }}/releases/download/v$env:VERSION"
+          ./scripts/Publish-Update.ps1 -Version $env:VERSION -Channel $env:CHANNEL -BaseUrl $base -Notes $env:NOTES
+          Get-ChildItem dist | Format-Table Name, Length
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ env.VERSION }}
+          name: ProtectCleaner v${{ env.VERSION }} (${{ env.CHANNEL }})
+          body: ${{ env.NOTES }}
+          files: dist/*.zip
+          generate_release_notes: false
+          fail_on_unmatched_files: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Commit manifest to docs/ (GitHub Pages)
+        shell: pwsh
+        run: |
+          Copy-Item dist/update-manifest.json docs/update-manifest.json -Force
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/update-manifest.json
+          git diff --cached --quiet
+          if ($LASTEXITCODE -eq 0) { Write-Host 'manifest unchanged'; exit 0 }
+          git commit -m "chore(release): update manifest for v$env:VERSION ($env:CHANNEL)"
+          git pull --rebase origin main
+          git push origin HEAD:main

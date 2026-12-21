@@ -1,10 +1,9 @@
-using System.Windows;
-
 namespace ProtectCleaner;
 
 /// <summary>
-/// Lightweight publish/subscribe hub. Modules publish events; UI and services subscribe
-/// without knowing each other. Subscribers may request delivery on the UI thread.
+/// Lightweight publish/subscribe hub. Modules publish events; UI, CLI and services subscribe
+/// without knowing each other. Subscribers may request delivery on the thread that subscribed
+/// (for WPF that is the dispatcher thread via <see cref="SynchronizationContext"/>).
 /// </summary>
 public sealed class EventBus
 {
@@ -13,7 +12,7 @@ public sealed class EventBus
     private sealed class Subscription
     {
         public required Action<object> Handler { get; init; }
-        public bool OnUiThread { get; init; }
+        public SynchronizationContext? Context { get; init; }
     }
 
     private sealed class Unsubscriber : IDisposable
@@ -36,7 +35,11 @@ public sealed class EventBus
 
     public IDisposable Subscribe<T>(Action<T> handler, bool onUiThread = false)
     {
-        var sub = new Subscription { Handler = e => handler((T)e), OnUiThread = onUiThread };
+        var sub = new Subscription
+        {
+            Handler = e => handler((T)e),
+            Context = onUiThread ? SynchronizationContext.Current : null,
+        };
         lock (_sync)
         {
             if (!_subscriptions.TryGetValue(typeof(T), out var list))
@@ -60,11 +63,11 @@ public sealed class EventBus
 
         foreach (var sub in snapshot)
         {
-            if (sub.OnUiThread && Application.Current is { } app && !app.Dispatcher.CheckAccess())
+            if (sub.Context is not null && !ReferenceEquals(SynchronizationContext.Current, sub.Context))
             {
                 var captured = sub;
                 var payload = (object)evt!;
-                app.Dispatcher.BeginInvoke(new Action(() => SafeInvoke(captured, payload)));
+                sub.Context.Post(_ => SafeInvoke(captured, payload), null);
             }
             else
             {

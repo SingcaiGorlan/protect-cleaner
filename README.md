@@ -5,7 +5,9 @@
 
 - **Rust 内核驱动**（`driver/`, no_std / WDM x64）— 内核态枚举与结束受保护进程；无 WDK、无 Visual Studio 构建
 - **C# WPF 界面**（`ui/`, .NET 10）— Everything 风格：即时搜索过滤、密集可排序列表、键盘快捷键、右键菜单、状态栏统计；6 套可切换主题 + 紧凑/舒适密度；发布-订阅事件总线；联网更新（订阅清单源 + 频道）
-- **PowerShell 脚本**（`scripts/`）— 命令行清理（自动 UAC 提权）与同类组件扫描
+- **命令行接口 pctl.exe**（`cli/`）— 与界面同管线：scan / clean / stop / kill / driver / update / export，支持 `--json` 与脚本退出码
+- **发布网页**（`docs/`，GitHub Pages）— 明日方舟风格发布终端，实时读取 `update-manifest.json`
+- **PowerShell 脚本**（`scripts/`）— 命令行清理（自动 UAC 提权）、同类组件扫描、更新发布
 - **Skill 文档**（`SKILL.md` + `references/`）— 方法论、已知家族、IOCTL 协议、构建环境
 
 ## 快速使用
@@ -26,8 +28,19 @@ powershell -ExecutionPolicy Bypass -File scripts\Scan-Similar.ps1
 右上角主题下拉可切换 6 套风格（Everything 经典 / Fluent Dark / Nord / Solarized / 紫 / OLED 黑），
 “紧凑”切换行密度。状态栏右侧显示驱动状态与“安装驱动/卸载驱动”；“检查更新”打开联网更新窗口。
 
-联网更新（发布-订阅）：在更新窗口填写清单订阅源地址（如 `https://host/protect-cleaner/update-manifest.json`）
-与频道（stable/beta），发布者运行 `scripts/Publish-Update.ps1` 生成 zip 与清单并上传即可。
+联网更新（发布-订阅）：更新订阅源填 GitHub Pages 上的清单直链
+`https://singcaigorlan.github.io/protect-cleaner/update-manifest.json`，频道选 stable/beta。
+发布：推 tag（`git tag v1.0.1 && git push origin v1.0.1`）触发 GitHub Actions 自动构建驱动 + 界面 + CLI、
+创建 Release 并更新 `docs/update-manifest.json`；也可本地运行 `scripts/Publish-Update.ps1`。
+
+命令行（`bin\ui\pctl.exe`，管理员终端）：
+
+```powershell
+pctl scan --high --running
+pctl clean AlibabaProtect --yes --path "C:\Program Files (x86)\AlibabaProtect"
+pctl update check        # 退出码 10 = 有新版本
+pctl --help
+```
 
 内核驱动仍在内核中加载时，`.sys` 文件会被计划为**重启后删除**，重启后再次打开界面确认。
 
@@ -40,7 +53,10 @@ protect-cleaner/
 ├── bin/
 │   ├── ProtectCleaner.sys       # 已编译驱动（Rust）
 │   └── ui/ProtectCleaner.exe    # 已发布 WPF 界面 + 同目录 ProtectCleaner.sys
-├── scripts/Publish-Update.ps1   # 更新发布端：打包 + SHA-256 + 生成 update-manifest.json
+├── scripts/Publish-Update.ps1   # 更新发布端：打包 UI+CLI + SHA-256 + 生成 update-manifest.json
+├── cli/                         # 命令行接口 pctl（net10.0-windows 控制台）
+├── docs/                        # GitHub Pages 发布网页（明日方舟风格）+ update-manifest.json
+├── .github/workflows/release.yml# CI：打 tag v* 自动构建驱动/界面/CLI → Release → 更新清单
 ├── references/ui-and-updates.md # 界面/主题/快捷键/EventBus/联网更新协议
 ├── driver/
 │   ├── Cargo.toml

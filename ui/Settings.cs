@@ -14,7 +14,7 @@ public sealed class AppSettings
     public double Height { get; set; } = 820;
 
     // online update (subscribe to a manifest feed + channel)
-    public string UpdateFeedUrl { get; set; } = "";
+    public string UpdateFeedUrl { get; set; } = UpdateService.DefaultFeedUrl;
     public string UpdateChannel { get; set; } = "stable";
     public bool AutoCheckUpdates { get; set; } = true;
 }
@@ -30,7 +30,14 @@ public static class SettingsStore
         try
         {
             if (File.Exists(FilePath))
-                return JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(FilePath)) ?? new AppSettings();
+            {
+                var settings = JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(FilePath)) ?? new AppSettings();
+                if (string.IsNullOrWhiteSpace(settings.UpdateFeedUrl))
+                    settings.UpdateFeedUrl = UpdateService.DefaultFeedUrl;
+                if (string.IsNullOrWhiteSpace(settings.UpdateChannel))
+                    settings.UpdateChannel = "stable";
+                return settings;
+            }
         }
         catch { /* corrupted settings: fall back to defaults */ }
         return new AppSettings();

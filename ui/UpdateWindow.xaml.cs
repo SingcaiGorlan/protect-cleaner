@@ -138,7 +138,8 @@ public partial class UpdateWindow : Window
             "应用更新", MessageBoxButton.YesNo, MessageBoxImage.Question);
         if (answer != MessageBoxResult.Yes) return;
         SaveFields();
-        UpdateService.ApplyAndExit();
+        UpdateService.LaunchApplyScript();
+        Application.Current.Shutdown();
     }
 
     private void OnClosed(object? sender, EventArgs e)

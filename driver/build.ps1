@@ -1,20 +1,46 @@
 param(
-    [string]$RustRoot = 'D:\Program File\SDKs\Rust',
-    [string]$MingwBin = 'D:\Program File\Tools\msys64\mingw64\bin'
+    [string]$RustRoot = '',
+    [string]$MingwBin = ''
 )
 
 # Build ProtectCleaner.sys without Visual Studio / WDK:
 #   Rust (x86_64-pc-windows-gnu) + mingw-w64 gcc/dlltool + hand-written ntoskrnl.def
+#
+# Works both locally (D:\Program File\SDKs\Rust + D:\Program File\Tools\msys64\mingw64\bin)
+# and on GitHub Actions (rustup on PATH, msys2 mingw64 at C:\msys64\mingw64\bin).
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $MyInvocation.MyCommand.Path
-$env:CARGO_HOME  = Join-Path $RustRoot 'cargo'
-$env:RUSTUP_HOME = Join-Path $RustRoot 'rustup'
-$env:RUSTUP_TOOLCHAIN = 'stable-x86_64-pc-windows-gnu'
-$env:PATH = (Join-Path $RustRoot 'cargo\bin') + ';' + $MingwBin + ';' + $env:PATH
+
+# --- locate Rust ---
+if (-not $RustRoot) {
+    foreach ($c in @('D:\Program File\SDKs\Rust', (Join-Path $env:USERPROFILE '.rustup').Replace('.rustup', ''))) {
+        if ($c -and (Test-Path (Join-Path $c 'cargo\bin\cargo.exe'))) { $RustRoot = $c; break }
+    }
+}
+if ($RustRoot -and (Test-Path (Join-Path $RustRoot 'cargo\bin\cargo.exe'))) {
+    $env:CARGO_HOME  = Join-Path $RustRoot 'cargo'
+    $env:RUSTUP_HOME = Join-Path $RustRoot 'rustup'
+    $env:PATH = (Join-Path $RustRoot 'cargo\bin') + ';' + $env:PATH
+    $env:RUSTUP_TOOLCHAIN = 'stable-x86_64-pc-windows-gnu'
+}
+
+# --- locate mingw-w64 ---
+if (-not $MingwBin) {
+    foreach ($c in @('D:\Program File\Tools\msys64\mingw64\bin', 'C:\msys64\mingw64\bin', 'C:\tools\msys64\mingw64\bin')) {
+        if (Test-Path (Join-Path $c 'gcc.exe')) { $MingwBin = $c; break }
+    }
+}
+if (-not $MingwBin -or -not (Test-Path (Join-Path $MingwBin 'gcc.exe'))) {
+    $gcc = Get-Command gcc.exe -ErrorAction SilentlyContinue
+    if ($gcc) { $MingwBin = Split-Path -Parent $gcc.Source } else { throw 'mingw-w64 gcc.exe not found; pass -MingwBin <dir>' }
+}
+$env:PATH = $MingwBin + ';' + $env:PATH
+
+if (-not (Get-Command cargo -ErrorAction SilentlyContinue)) { throw 'cargo not found on PATH' }
 
 Set-Location $root
 
-Write-Host '[1/3] generating ntoskrnl.a from ntoskrnl.def ...'
+Write-Host "[1/3] generating ntoskrnl.a from ntoskrnl.def ..."
 & (Join-Path $MingwBin 'dlltool.exe') -m i386:x86-64 -k -d (Join-Path $root 'ntoskrnl.def') -l (Join-Path $root 'ntoskrnl.a')
 if ($LASTEXITCODE -ne 0) { throw "dlltool failed ($LASTEXITCODE)" }
 

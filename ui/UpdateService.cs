@@ -6,7 +6,6 @@ using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
-using System.Windows;
 
 namespace ProtectCleaner;
 
@@ -62,8 +61,22 @@ public static class UpdateService
             }
 
             var json = await Http.GetStringAsync(url, ct);
-            var manifest = JsonSerializer.Deserialize<UpdateManifest>(json, JsonOptions)
-                           ?? throw new InvalidDataException("更新清单内容为空");
+            UpdateManifest? manifest;
+            try
+            {
+                manifest = JsonSerializer.Deserialize<UpdateManifest>(json, JsonOptions);
+            }
+            catch (JsonException)
+            {
+                EventBus.Default.Publish(new UpdateCheckCompleted(false, null,
+                    $"更新源返回的不是有效 JSON 清单（可能填了仓库/网页地址）。请填写 update-manifest.json 直链，例如 {DefaultFeedUrl}"));
+                return null;
+            }
+            if (manifest is null)
+            {
+                EventBus.Default.Publish(new UpdateCheckCompleted(false, null, "更新清单内容为空"));
+                return null;
+            }
             if (manifest.Channels is null || !manifest.Channels.TryGetValue(channel, out var ch) || ch is null)
             {
                 EventBus.Default.Publish(new UpdateCheckCompleted(false, null,
@@ -215,7 +228,8 @@ public static class UpdateService
         return scriptPath;
     }
 
-    public static void ApplyAndExit()
+    /// <summary>Starts the detached apply-update script. Caller decides whether to exit now.</summary>
+    public static string LaunchApplyScript()
     {
         var script = PrepareApplyScript(out _);
         Process.Start(new ProcessStartInfo("powershell.exe",
@@ -225,8 +239,10 @@ public static class UpdateService
             CreateNoWindow = true,
             WindowStyle = ProcessWindowStyle.Hidden,
         });
-        Application.Current.Shutdown();
+        return script;
     }
+
+    public const string DefaultFeedUrl = "https://singcaigorlan.github.io/protect-cleaner/update-manifest.json";
 
     public static bool HasStagedUpdate => File.Exists(Path.Combine(UpdateWorkDir, "ready.txt"));
 }

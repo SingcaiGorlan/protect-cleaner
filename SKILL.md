@@ -15,8 +15,12 @@ description: 识别并清理 Windows 上无法结束/无法删除的自保护服
 | --- | --- |
 | `bin/ui/ProtectCleaner.exe` | 现代 C# WPF 界面（需管理员，清单已 requireAdministrator） |
 | `bin/ProtectCleaner.sys` | Rust 编写的 x64 内核驱动（WDM / no_std，无 WDK、无 VS 构建） |
+| `bin/ui/pctl.exe` | 命令行接口（scan / clean / stop / kill / driver / update / export，`--json`、退出码） |
 | `scripts/ProtectCleaner.ps1` | 通用命令行清理脚本（自动 UAC 提权，可独立使用） |
 | `scripts/Scan-Similar.ps1` | 扫描系统里同类自保护/非微软签名的服务、驱动与进程 |
+| `scripts/Publish-Update.ps1` | 更新发布端：打包 UI+CLI、算 SHA-256、合并 update-manifest.json |
+| `docs/` | GitHub Pages 发布网页（明日方舟风格，实时读清单） |
+| `.github/workflows/release.yml` | CI：tag v* → 构建驱动/UI/CLI → Release → 提交清单 |
 | `driver/` | Rust 驱动源码与 `build.ps1` |
 | `ui/` | C# WPF 界面源码（.NET 10）：Everything 风格 + 6 主题 + EventBus 发布订阅 + 联网更新 |
 | `references/` | 方法论、已知家族清单、IOCTL 协议、本机工具链说明、实际扫描结果 |
@@ -42,7 +46,8 @@ description: 识别并清理 Windows 上无法结束/无法删除的自保护服
 3. **清理**（二选一）
    - 图形界面：运行 `bin\ui\ProtectCleaner.exe` → 顶部搜索框即时过滤 → 勾选项目（空格/双击）→ “清理所选”（Delete）。
      右键菜单可复制服务名/路径/签名者、打开位置、查看详情；主题与密度自动保存。
-   - 命令行：`powershell -ExecutionPolicy Bypass -File scripts\ProtectCleaner.ps1 -Service <服务名,...> -Path <目录...> -ProcessName <进程名...>`
+   - CLI（管理员终端）：`pctl scan --high` / `pctl clean <服务名> --yes` / `pctl kill <PID>` / `pctl update check`（见 `references/cli.md`）
+   - PowerShell：`powershell -ExecutionPolicy Bypass -File scripts\ProtectCleaner.ps1 -Service <服务名,...> -Path <目录...> -ProcessName <进程名...>`
    - 顺序（界面与脚本一致）：
      1. 停止服务（`ControlService STOP` / `sc stop`）
      2. 结束关联进程（有内核驱动辅助时优先用驱动 IOCTL，否则 `Process.Kill`）
@@ -87,5 +92,6 @@ description: 识别并清理 Windows 上无法结束/无法删除的自保护服
 - `references/known-families.md` — 已知自保护/反作弊家族及本机扫描结论
 - `references/driver-ioctl.md` — 驱动 IOCTL 协议、安全检查、构建与签名说明
 - `references/ui-and-updates.md` — 界面风格/主题、快捷键、EventBus 事件、联网更新（清单订阅/发布）协议
+- `references/cli.md` — pctl 命令行接口：命令、选项、退出码与示例
 - `references/build-env.md` — 本机无 VS 工具链（Rust GNU + mingw + dotnet）与重建命令
 - `references/system-scan-result.txt` — 本机最近一次系统扫描原始报告

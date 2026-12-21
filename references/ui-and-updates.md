@@ -91,4 +91,12 @@ powershell -ExecutionPolicy Bypass -File scripts\Publish-Update.ps1 `
   清单 1.2.0 被识别 → 下载进度事件 0/50/100% → SHA-256 通过 → staging 中生成 `ProtectCleaner.exe` 与 `ready.txt`；
   把清单 sha256 改为全 0 时被拒绝（`SHA-256 校验失败`）；不存在的频道返回明确提示。
 - **安全说明**：更新源建议使用 HTTPS；SHA-256 防传输/存储损坏；生产分发建议再对 zip 或 exe 做代码签名校验。更新包内同目录的 `ProtectCleaner.sys` 会随更新一起替换（驱动仍受系统签名策略约束）。
+- **官方订阅源（默认）**：`https://singcaigorlan.github.io/protect-cleaner/update-manifest.json`（界面/CLI 默认已填；频道 `stable` / `beta`）。必须填 **update-manifest.json 直链**，填仓库网页地址会报“不是有效 JSON 清单”。
+- **GitHub 自动化发布**（`.github/workflows/release.yml`）：推 `v*` tag 或手动 `workflow_dispatch`（输入 version/channel/notes）→
+  windows-latest 安装 .NET 10 + MSYS2 mingw-w64 + Rust GNU target → `driver/build.ps1` 构建 `.sys` →
+  `scripts/Publish-Update.ps1` 构建 UI+CLI、打包 zip、生成清单（资产 URL 指向 GitHub Release）→
+  `softprops/action-gh-release` 创建 Release → 提交 `docs/update-manifest.json` 回 main（GitHub Pages 源为 main:/docs）。
+- **发布网页**：`docs/index.html`（明日方舟风格：黑底/琥珀黄/硬切角/警示条纹/终端读数），运行时 fetch 同目录 `update-manifest.json`
+  渲染版本、下载按钮、大小、SHA-256、频道切换与更新日志；离线或首次发布前回退到内置 v1.0.0 数据。
+- **CLI**：见 `references/cli.md`（`pctl.exe` 与界面同目录）。
 - **注意**：更新流程只替换程序目录文件，不动 `settings.json` 与清理日志。

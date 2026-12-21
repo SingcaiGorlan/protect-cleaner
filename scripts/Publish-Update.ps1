@@ -46,10 +46,13 @@ if (-not $UiDir) { $UiDir = Join-Path $root 'bin\ui' }
 $uiDir = $UiDir
 $uiProj = Join-Path $root 'ui\ProtectCleaner.Ui.csproj'
 
+$cliProj = Join-Path $root 'cli\ProtectCleaner.Cli.csproj'
 if (-not $SkipBuild) {
-    Write-Host "[1/4] dotnet publish (Version=$Version) ..."
+    Write-Host "[1/4] dotnet publish UI + CLI (Version=$Version) ..."
     & dotnet publish $uiProj -c $Configuration -o $uiDir "-p:Version=$Version" --nologo
-    if ($LASTEXITCODE -ne 0) { throw "dotnet publish 失败 ($LASTEXITCODE)" }
+    if ($LASTEXITCODE -ne 0) { throw "dotnet publish UI 失败 ($LASTEXITCODE)" }
+    & dotnet publish $cliProj -c $Configuration -o $uiDir "-p:Version=$Version" --nologo
+    if ($LASTEXITCODE -ne 0) { throw "dotnet publish CLI (pctl) 失败 ($LASTEXITCODE)" }
 } else {
     Write-Host "[1/4] 跳过构建（-SkipBuild），使用现有 $uiDir"
 }

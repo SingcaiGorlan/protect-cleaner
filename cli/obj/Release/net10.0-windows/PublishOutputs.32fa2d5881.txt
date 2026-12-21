@@ -1,0 +1,5 @@
+C:\Users\Gorlan\Desktop\protect-cleaner\bin\ui-next\pctl.exe
+C:\Users\Gorlan\Desktop\protect-cleaner\bin\ui-next\pctl.dll
+C:\Users\Gorlan\Desktop\protect-cleaner\bin\ui-next\pctl.deps.json
+C:\Users\Gorlan\Desktop\protect-cleaner\bin\ui-next\pctl.runtimeconfig.json
+C:\Users\Gorlan\Desktop\protect-cleaner\bin\ui-next\pctl.pdb

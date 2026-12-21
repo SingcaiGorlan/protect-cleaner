@@ -1,0 +1,652 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>PROTECT CLEANER // RELEASE TERMINAL</title>
+<meta name="description" content="ProtectCleaner — 顽固自保护服务/驱动清理终端。Rust 内核驱动 + Everything 风格 WPF 界面 + 发布-订阅式联网更新。" />
+<style>
+  :root {
+    --bg: #08090b;
+    --bg2: #0d0f12;
+    --panel: #121418;
+    --panel2: #181b20;
+    --line: #262b32;
+    --line2: #353c45;
+    --text: #eceff1;
+    --dim: #8b939c;
+    --dim2: #5c646d;
+    --amber: #ffc400;
+    --amber2: #ffd84d;
+    --red: #ff3b30;
+    --ok: #35d07f;
+    --cut: 14px;
+    --font-cond: "Bahnschrift", "DIN Alternate", "Oswald", "Segoe UI", "Microsoft YaHei UI", sans-serif;
+    --font-cn: "Microsoft YaHei UI", "Segoe UI", sans-serif;
+    --font-mono: "Cascadia Mono", "Consolas", "Courier New", monospace;
+  }
+
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font-cn);
+    font-size: 14px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+    overflow-x: hidden;
+  }
+  ::selection { background: var(--amber); color: #000; }
+  a { color: inherit; text-decoration: none; }
+  button { font: inherit; cursor: pointer; }
+  code, .mono { font-family: var(--font-mono); }
+
+  /* ---------- background grid & texture ---------- */
+  .bg-grid {
+    position: fixed; inset: 0; z-index: 0; pointer-events: none;
+    background-image:
+      linear-gradient(rgba(255,255,255,.028) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(255,255,255,.028) 1px, transparent 1px),
+      radial-gradient(circle at 78% 8%, rgba(255,196,0,.08), transparent 42%);
+    background-size: 48px 48px, 48px 48px, 100% 100%;
+    mask-image: linear-gradient(#000 0%, #000 70%, transparent 100%);
+  }
+  .bg-scan {
+    position: fixed; inset: 0; z-index: 1; pointer-events: none; opacity: .5;
+    background: repeating-linear-gradient(0deg, rgba(0,0,0,.16) 0 1px, transparent 1px 3px);
+    mix-blend-mode: multiply;
+  }
+  .wrap { position: relative; z-index: 2; max-width: 1180px; margin: 0 auto; padding: 0 24px; }
+
+  /* ---------- top nav ---------- */
+  header.top {
+    position: sticky; top: 0; z-index: 50;
+    background: rgba(8,9,11,.86);
+    backdrop-filter: blur(10px);
+    border-bottom: 1px solid var(--line);
+  }
+  .top-in { display: flex; align-items: center; gap: 22px; height: 58px; }
+  .brand { display: flex; align-items: center; gap: 10px; font-family: var(--font-cond); letter-spacing: .08em; }
+  .brand .mark {
+    width: 26px; height: 26px; background: var(--amber);
+    clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
+    display: grid; place-items: center; color: #000; font-weight: 900; font-size: 11px;
+  }
+  .brand b { font-size: 17px; font-weight: 700; }
+  .brand span { color: var(--dim2); font-size: 11px; font-family: var(--font-mono); letter-spacing: 0; }
+  nav.links { display: flex; gap: 4px; margin-left: 12px; flex: 1; }
+  nav.links a {
+    font-family: var(--font-cond); font-size: 12.5px; letter-spacing: .12em; color: var(--dim);
+    padding: 7px 12px; position: relative; transition: color .15s;
+  }
+  nav.links a::before { content: ""; position: absolute; left: 12px; right: 12px; bottom: 2px; height: 1px; background: var(--amber); transform: scaleX(0); transform-origin: left; transition: transform .18s; }
+  nav.links a:hover { color: var(--text); }
+  nav.links a:hover::before { transform: scaleX(1); }
+  .top-right { display: flex; align-items: center; gap: 10px; }
+  .online { display: flex; align-items: center; gap: 7px; font-family: var(--font-mono); font-size: 11px; color: var(--dim); }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 8px var(--ok); animation: pulse 1.8s infinite; }
+  @keyframes pulse { 50% { opacity: .35; } }
+
+  /* ---------- buttons ---------- */
+  .btn {
+    display: inline-flex; align-items: center; gap: 9px;
+    font-family: var(--font-cond); letter-spacing: .1em; font-size: 13px; font-weight: 700;
+    padding: 11px 20px; border: 1px solid var(--line2); color: var(--text); background: transparent;
+    clip-path: polygon(0 0, calc(100% - var(--cut)) 0, 100% var(--cut), 100% 100%, var(--cut) 100%, 0 calc(100% - var(--cut)));
+    transition: transform .12s, background .15s, color .15s, border-color .15s;
+    text-transform: uppercase;
+  }
+  .btn:hover { border-color: var(--amber); color: var(--amber2); transform: translateY(-1px); }
+  .btn.primary { background: var(--amber); color: #000; border-color: var(--amber); }
+  .btn.primary:hover { background: var(--amber2); color: #000; }
+  .btn.small { padding: 7px 12px; font-size: 11.5px; }
+  .btn[disabled] { opacity: .45; pointer-events: none; }
+
+  /* ---------- hero ---------- */
+  .hero { position: relative; padding: 72px 0 44px; overflow: hidden; }
+  .hero::after {
+    content: ""; position: absolute; right: -80px; top: 18px; width: 420px; height: 420px;
+    border: 1px solid rgba(255,196,0,.18);
+    clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
+    background: repeating-linear-gradient(45deg, rgba(255,196,0,.05) 0 2px, transparent 2px 14px);
+    pointer-events: none;
+  }
+  .kicker { font-family: var(--font-mono); font-size: 11.5px; color: var(--amber); letter-spacing: .18em; }
+  .kicker::before { content: "// "; color: var(--dim2); }
+  h1.title {
+    margin: 14px 0 6px; font-family: var(--font-cond); font-weight: 800;
+    font-size: clamp(46px, 8.2vw, 104px); line-height: .92; letter-spacing: -.01em;
+    text-transform: uppercase;
+  }
+  h1.title .thin { color: transparent; -webkit-text-stroke: 1.5px var(--amber); }
+  .subtitle { font-size: 17px; color: var(--dim); letter-spacing: .06em; margin: 0 0 26px; }
+  .subtitle b { color: var(--text); font-weight: 600; }
+  .hero-actions { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+  .hero-ver {
+    display: inline-flex; align-items: center; gap: 10px; margin-left: 6px;
+    border: 1px solid var(--line); background: var(--panel); padding: 8px 12px;
+    font-family: var(--font-mono); font-size: 12px; color: var(--dim);
+  }
+  .hero-ver b { color: var(--amber); font-weight: 600; }
+
+  /* ---------- terminal strip ---------- */
+  .term {
+    margin-top: 34px; border: 1px solid var(--line); background: rgba(18,20,24,.82);
+    display: grid; grid-template-columns: 1.5fr 1fr 1fr; gap: 0;
+    clip-path: polygon(0 0, 100% 0, 100% calc(100% - 12px), calc(100% - 12px) 100%, 0 100%);
+  }
+  .term .cell { padding: 14px 16px; border-right: 1px solid var(--line); min-width: 0; }
+  .term .cell:last-child { border-right: 0; }
+  .term .k { font-family: var(--font-mono); font-size: 10.5px; color: var(--dim2); letter-spacing: .12em; text-transform: uppercase; }
+  .term .v { font-family: var(--font-mono); font-size: 12.5px; color: var(--text); margin-top: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .term .v.amber { color: var(--amber); }
+  .typing::after { content: "▍"; color: var(--amber); animation: blink 1s steps(1) infinite; }
+  @keyframes blink { 50% { opacity: 0; } }
+
+  /* ---------- sections ---------- */
+  section { padding: 46px 0 8px; }
+  .sec-head { display: flex; align-items: flex-end; gap: 16px; margin-bottom: 20px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+  .sec-no { font-family: var(--font-cond); font-size: 36px; font-weight: 800; line-height: .8; color: transparent; -webkit-text-stroke: 1px var(--amber); }
+  .sec-title { font-family: var(--font-cond); font-size: 20px; letter-spacing: .14em; text-transform: uppercase; font-weight: 700; }
+  .sec-title small { display: block; font-family: var(--font-cn); font-size: 12px; color: var(--dim); letter-spacing: .04em; font-weight: 400; margin-top: 2px; }
+  .sec-head .tag { margin-left: auto; font-family: var(--font-mono); font-size: 11px; color: var(--dim2); }
+
+  .cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+  .card {
+    position: relative; background: var(--panel); border: 1px solid var(--line);
+    padding: 18px 18px 16px; overflow: hidden;
+    clip-path: polygon(0 0, calc(100% - 12px) 0, 100% 12px, 100% 100%, 0 100%);
+    transition: border-color .15s, transform .15s;
+  }
+  .card:hover { border-color: var(--amber); transform: translateY(-2px); }
+  .card::before { content: ""; position: absolute; left: 0; top: 0; width: 4px; height: 100%; background: var(--amber); opacity: .85; }
+  .card .ic { font-family: var(--font-cond); font-size: 26px; color: var(--amber); line-height: 1; }
+  .card .en { font-family: var(--font-cond); font-size: 17px; letter-spacing: .1em; font-weight: 700; margin-top: 8px; }
+  .card .cn { color: var(--dim); font-size: 12.5px; margin: 2px 0 10px; }
+  .card p { margin: 0 0 12px; color: #c3c9cf; font-size: 13px; min-height: 62px; }
+  .stat { display: flex; align-items: center; gap: 8px; font-family: var(--font-mono); font-size: 10.5px; color: var(--dim2); margin-top: 6px; }
+  .stat .lbl { width: 76px; letter-spacing: .08em; }
+  .bar { flex: 1; height: 5px; background: #20242a; position: relative; }
+  .bar i { position: absolute; left: 0; top: 0; bottom: 0; background: var(--amber); }
+  .stat .num { width: 26px; text-align: right; color: var(--dim); }
+
+  /* ---------- feed ---------- */
+  .feed-box {
+    background: var(--panel); border: 1px solid var(--line); padding: 18px;
+    clip-path: polygon(0 0, calc(100% - 14px) 0, 100% 14px, 100% 100%, 0 100%);
+  }
+  .feed-grid { display: grid; grid-template-columns: 1.35fr 1fr; gap: 18px; }
+  .feed-url {
+    display: flex; gap: 8px; align-items: stretch; margin: 10px 0 14px;
+  }
+  .feed-url input {
+    flex: 1; min-width: 0; background: #07080a; border: 1px solid var(--line2); color: var(--amber2);
+    font-family: var(--font-mono); font-size: 12px; padding: 10px 12px; outline: none;
+  }
+  .feed-url input:focus { border-color: var(--amber); }
+  .steps { margin: 0; padding: 0; list-style: none; counter-reset: s; }
+  .steps li { position: relative; padding: 6px 0 6px 34px; color: #c3c9cf; font-size: 13px; counter-increment: s; }
+  .steps li::before {
+    content: "0" counter(s); position: absolute; left: 0; top: 6px;
+    font-family: var(--font-mono); font-size: 11px; color: #000; background: var(--amber);
+    width: 22px; height: 18px; display: grid; place-items: center; font-weight: 700;
+  }
+  .chips { display: flex; gap: 8px; margin: 12px 0; flex-wrap: wrap; }
+  .chip {
+    border: 1px solid var(--line2); padding: 5px 12px; font-family: var(--font-mono); font-size: 11.5px;
+    color: var(--dim); background: transparent; letter-spacing: .06em;
+  }
+  .chip.active { background: var(--amber); color: #000; border-color: var(--amber); font-weight: 700; }
+  .note { border-left: 2px solid var(--line2); padding: 4px 0 4px 12px; color: var(--dim); font-size: 12px; margin-top: 10px; }
+  .note b { color: var(--text); font-weight: 600; }
+
+  /* ---------- changelog ---------- */
+  .release {
+    display: grid; grid-template-columns: 150px 1fr; gap: 18px; padding: 16px 0;
+    border-bottom: 1px dashed var(--line);
+  }
+  .release:last-child { border-bottom: 0; }
+  .rel-ver { font-family: var(--font-cond); font-size: 26px; font-weight: 800; color: var(--amber); line-height: 1; }
+  .rel-meta { font-family: var(--font-mono); font-size: 11px; color: var(--dim2); margin-top: 6px; line-height: 1.8; }
+  .rel-tag { display: inline-block; font-family: var(--font-mono); font-size: 10px; border: 1px solid var(--line2); padding: 1px 7px; color: var(--dim); margin-right: 5px; }
+  .rel-body h4 { margin: 0 0 6px; font-size: 14px; font-weight: 600; }
+  .rel-body ul { margin: 0; padding-left: 18px; color: #c3c9cf; font-size: 13px; }
+  .rel-body li { margin: 3px 0; }
+  .rel-body li::marker { color: var(--amber); }
+  .empty { color: var(--dim); font-size: 13px; padding: 10px 0; }
+
+  /* ---------- repo / table ---------- */
+  .kv { display: grid; grid-template-columns: repeat(4, 1fr); border: 1px solid var(--line); background: var(--panel); }
+  .kv > div { padding: 14px 16px; border-right: 1px solid var(--line); min-width: 0; }
+  .kv > div:last-child { border-right: 0; }
+  .kv .k { font-family: var(--font-mono); font-size: 10.5px; color: var(--dim2); letter-spacing: .12em; }
+  .kv .v { font-family: var(--font-mono); font-size: 12.5px; margin-top: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .cmd { background: #07080a; border: 1px solid var(--line); padding: 12px 14px; font-family: var(--font-mono); font-size: 12px; color: #c3c9cf; overflow-x: auto; margin-top: 12px; }
+  .cmd .c { color: var(--dim2); }
+  .cmd .a { color: var(--amber2); }
+
+  /* ---------- footer ---------- */
+  .stripes { height: 10px; background: repeating-linear-gradient(-45deg, var(--amber) 0 10px, #000 10px 20px); opacity: .85; margin-top: 56px; }
+  footer { padding: 22px 0 34px; color: var(--dim2); font-size: 12px; }
+  footer .row { display: flex; flex-wrap: wrap; gap: 14px; justify-content: space-between; align-items: center; }
+  footer .warn { color: var(--dim); max-width: 720px; }
+  footer b { color: var(--amber); font-weight: 600; }
+
+  /* corner crosses */
+  .cross { position: absolute; width: 12px; height: 12px; pointer-events: none; opacity: .5; }
+  .cross::before, .cross::after { content: ""; position: absolute; background: var(--amber); }
+  .cross::before { left: 5px; top: 0; width: 1px; height: 12px; }
+  .cross::after { top: 5px; left: 0; height: 1px; width: 12px; }
+
+  @media (max-width: 900px) {
+    .cards { grid-template-columns: 1fr; }
+    .feed-grid { grid-template-columns: 1fr; }
+    .term { grid-template-columns: 1fr; }
+    .term .cell { border-right: 0; border-bottom: 1px solid var(--line); }
+    .kv { grid-template-columns: repeat(2, 1fr); }
+    .kv > div { border-bottom: 1px solid var(--line); }
+    .release { grid-template-columns: 1fr; gap: 6px; }
+    nav.links { display: none; }
+    .hero::after { display: none; }
+  }
+</style>
+</head>
+<body>
+<div class="bg-grid"></div>
+<div class="bg-scan"></div>
+
+<header class="top">
+  <div class="wrap top-in">
+    <a class="brand" href="#top">
+      <span class="mark">◆</span>
+      <b>PROTECT CLEANER</b>
+      <span>/ RELEASE TERMINAL</span>
+    </a>
+    <nav class="links">
+      <a href="#download">DOWNLOAD</a>
+      <a href="#features">FEATURES</a>
+      <a href="#feed">FEED</a>
+      <a href="#changelog">CHANGELOG</a>
+      <a href="#repo">REPO</a>
+    </nav>
+    <div class="top-right">
+      <div class="online"><span class="dot"></span><span>TERMINAL ONLINE</span></div>
+    </div>
+  </div>
+</header>
+
+<main id="top">
+  <!-- ================= HERO ================= -->
+  <div class="wrap hero">
+    <div class="kicker">SELF-PROTECTING SERVICE TERMINATION SUITE</div>
+    <h1 class="title">PROTECT<br /><span class="thin">CLEANER</span></h1>
+    <p class="subtitle">顽固自保护服务 / 内核驱动清理终端 · <b>Rust 内核驱动</b> × <b>Everything 风格 WPF 界面</b> × <b>发布-订阅式联网更新</b></p>
+    <div class="hero-actions">
+      <a id="downloadBtn" class="btn primary" href="#download">▼ 下载 WINDOWS 版</a>
+      <a class="btn" href="https://github.com/SingcaiGorlan/protect-cleaner" target="_blank" rel="noopener">GITHUB 仓库</a>
+      <a class="btn" href="#feed">订阅源</a>
+      <span class="hero-ver">CURRENT <b id="heroVersion">v1.0.0</b> · <span id="heroChannel">stable</span></span>
+    </div>
+
+    <div class="term">
+      <div class="cell">
+        <div class="k">SYSTEM // RELEASE FEED</div>
+        <div class="v typing mono" id="typeLine">loading update-manifest.json ...</div>
+      </div>
+      <div class="cell">
+        <div class="k">LATEST RELEASE</div>
+        <div class="v amber mono" id="termVersion">v1.0.0</div>
+      </div>
+      <div class="cell">
+        <div class="k">RELEASED / CHANNEL</div>
+        <div class="v mono" id="termReleased">—</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= DOWNLOAD / MANIFEST ================= -->
+  <section id="download">
+    <div class="wrap">
+      <div class="sec-head">
+        <div class="sec-no">01</div>
+        <div class="sec-title">DOWNLOAD<small>当前频道的最新构建 · 清单实时读取自 update-manifest.json</small></div>
+        <div class="tag" id="manifestSource">MANIFEST ●</div>
+      </div>
+      <div class="kv">
+        <div><div class="k">VERSION</div><div class="v amber" id="kvVersion">v1.0.0</div></div>
+        <div><div class="k">CHANNEL</div><div class="v" id="kvChannel">stable</div></div>
+        <div><div class="k">PACKAGE SIZE</div><div class="v" id="kvSize">—</div></div>
+        <div><div class="k">SHA-256</div><div class="v" id="kvSha" title="">—</div></div>
+      </div>
+      <div class="chips" id="channelChips">
+        <button class="chip active" data-channel="stable">STABLE</button>
+        <button class="chip" data-channel="beta">BETA</button>
+      </div>
+      <div class="hero-actions" style="margin-top:6px">
+        <a id="assetDownload" class="btn primary" href="#download">▼ 下载压缩包</a>
+        <a id="releaseLink" class="btn" href="https://github.com/SingcaiGorlan/protect-cleaner/releases" target="_blank" rel="noopener">RELEASE 页面</a>
+        <button class="btn" id="copySha">复制 SHA-256</button>
+      </div>
+      <div class="note">运行需要 <b>Windows 10 / 11 x64</b> 与 <b>.NET 10 Desktop Runtime</b>。解压后双击 <code>ProtectCleaner.exe</code>（自动请求管理员权限）。内核驱动 <code>ProtectCleaner.sys</code> 为可选项：未签名时系统会拒绝加载（错误 577），不加载也可正常清理。</div>
+    </div>
+  </section>
+
+  <!-- ================= FEATURES ================= -->
+  <section id="features">
+    <div class="wrap">
+      <div class="sec-head">
+        <div class="sec-no">02</div>
+        <div class="sec-title">CAPABILITIES<small>清理管线 · 界面 · 内核辅助</small></div>
+        <div class="tag">3 MODULES</div>
+      </div>
+      <div class="cards">
+        <div class="card">
+          <div class="cross" style="right:10px;top:10px"></div>
+          <div class="ic">◆</div>
+          <div class="en">KERNEL DRIVER</div>
+          <div class="cn">Rust 编写的 WDM 驱动（无 WDK / 无 VS 构建）</div>
+          <p>内核态枚举与结束受保护进程（<code>ZwOpenProcess</code> / <code>ZwTerminateProcess</code>），设备 SDDL 仅限管理员与 SYSTEM，额外校验 <code>SeDebugPrivilege</code>。</p>
+          <div class="stat"><span class="lbl">SIZE</span><span class="bar"><i style="width:14%"></i></span><span class="num">11K</span></div>
+          <div class="stat"><span class="lbl">IOCTL</span><span class="bar"><i style="width:60%"></i></span><span class="num">3</span></div>
+          <div class="stat"><span class="lbl">CRT DEPS</span><span class="bar"><i style="width:0%"></i></span><span class="num">0</span></div>
+        </div>
+        <div class="card">
+          <div class="cross" style="right:10px;top:10px"></div>
+          <div class="ic">▲</div>
+          <div class="en">EVENT BUS UI</div>
+          <div class="cn">Everything 风格 WPF 终端</div>
+          <p>即时搜索过滤、密集可排序列表、键盘优先、右键菜单、状态栏统计；6 套主题（含 Everything 经典）与紧凑/舒适密度实时切换。</p>
+          <div class="stat"><span class="lbl">THEMES</span><span class="bar"><i style="width:86%"></i></span><span class="num">6</span></div>
+          <div class="stat"><span class="lbl">SHORTCUT</span><span class="bar"><i style="width:72%"></i></span><span class="num">8</span></div>
+          <div class="stat"><span class="lbl">DECOUPLE</span><span class="bar"><i style="width:95%"></i></span><span class="num">PUB/SUB</span></div>
+        </div>
+        <div class="card">
+          <div class="cross" style="right:10px;top:10px"></div>
+          <div class="ic">✦</div>
+          <div class="en">ONLINE UPDATE</div>
+          <div class="cn">发布-订阅式清单源</div>
+          <p>客户端订阅清单地址与频道（stable / beta），比对版本后流式下载并校验 SHA-256，解压至 staging，退出后由脚本替换并重启。</p>
+          <div class="stat"><span class="lbl">VERIFY</span><span class="bar"><i style="width:100%"></i></span><span class="num">SHA256</span></div>
+          <div class="stat"><span class="lbl">FEED</span><span class="bar"><i style="width:65%"></i></span><span class="num">JSON</span></div>
+          <div class="stat"><span class="lbl">CHANNEL</span><span class="bar"><i style="width:40%"></i></span><span class="num">2</span></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= FEED ================= -->
+  <section id="feed">
+    <div class="wrap">
+      <div class="sec-head">
+        <div class="sec-no">03</div>
+        <div class="sec-title">UPDATE FEED<small>订阅源怎么填 · 复制下方地址到 ProtectCleaner 的“检查更新”窗口</small></div>
+        <div class="tag">MANIFEST FEED</div>
+      </div>
+      <div class="feed-grid">
+        <div class="feed-box">
+          <div class="k mono" style="font-family:var(--font-mono);font-size:11px;color:var(--dim2);letter-spacing:.12em">SUBSCRIBE URL / 更新订阅源</div>
+          <div class="feed-url">
+            <input id="feedUrl" readonly value="https://singcaigorlan.github.io/protect-cleaner/update-manifest.json" />
+            <button class="btn small" id="copyFeed">复制</button>
+          </div>
+          <div class="note">
+            <b>频道</b>：<code>stable</code>（正式）或 <code>beta</code>（测试）。客户端会读取 <code>channels.&lt;频道&gt;</code> 中的
+            <code>version</code>、<code>notes</code> 与 <code>assets[].url / sha256 / size</code>。
+          </div>
+        </div>
+        <div class="feed-box">
+          <div class="k mono" style="font-family:var(--font-mono);font-size:11px;color:var(--dim2);letter-spacing:.12em">HOW TO SUBSCRIBE / 使用步骤</div>
+          <ol class="steps">
+            <li>打开 <b>ProtectCleaner.exe</b>，点击顶部 <b>“检查更新”</b>。</li>
+            <li>把左侧订阅源地址粘贴到 <b>“更新订阅源”</b> 输入框。</li>
+            <li>选择频道（stable / beta），勾选“启动时自动检查更新”。</li>
+            <li>点 <b>检查更新</b> → <b>下载并校验</b> → <b>立即重启并应用更新</b>。</li>
+          </ol>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= CHANGELOG ================= -->
+  <section id="changelog">
+    <div class="wrap">
+      <div class="sec-head">
+        <div class="sec-no">04</div>
+        <div class="sec-title">CHANGELOG<small>版本发布记录 · 由 GitHub Actions 在打 tag 时自动生成清单与 Release</small></div>
+        <div class="tag" id="changelogTag">—</div>
+      </div>
+      <div id="releaseList">
+        <div class="empty">正在读取更新清单…</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= REPO ================= -->
+  <section id="repo">
+    <div class="wrap">
+      <div class="sec-head">
+        <div class="sec-no">05</div>
+        <div class="sec-title">REPOSITORY<small>源码 · 发布工作流 · 发布端脚本</small></div>
+        <div class="tag">GITHUB</div>
+      </div>
+      <div class="kv">
+        <div><div class="k">REPO</div><div class="v"><a href="https://github.com/SingcaiGorlan/protect-cleaner" target="_blank" rel="noopener" style="color:var(--amber2)">SingcaiGorlan/protect-cleaner</a></div></div>
+        <div><div class="k">WORKFLOW</div><div class="v">release.yml</div></div>
+        <div><div class="k">TRIGGER</div><div class="v">tag v* / manual</div></div>
+        <div><div class="k">PAGES</div><div class="v">main:/docs</div></div>
+      </div>
+      <div class="cmd"><span class="c"># 本地克隆</span>
+git clone https://github.com/SingcaiGorlan/protect-cleaner.git
+
+<span class="c"># 打一个新版本（推 tag 触发 GitHub Actions 自动构建 + Release + 更新清单）</span>
+git tag v1.0.1 &amp;&amp; git push origin v1.0.1
+
+<span class="c"># 本地手动发布（上传 dist 到任意静态 HTTP(S) 主机）</span>
+powershell -File scripts\Publish-Update.ps1 -Version 1.0.1 -Channel stable -BaseUrl https://your-host/protect-cleaner</div>
+      <div class="note" style="margin-top:14px">
+        发布端产物：<code>ProtectCleaner-&lt;version&gt;-win-x64.zip</code>（含 WPF 界面 + <code>ProtectCleaner.sys</code>）与 <code>update-manifest.json</code>；
+        GitHub Actions 会把 zip 上传到 Release 资产，并把清单提交到 <code>docs/update-manifest.json</code>，本页面实时读取该清单。
+      </div>
+    </div>
+  </section>
+</main>
+
+<div class="stripes"></div>
+<footer>
+  <div class="wrap row">
+    <div class="warn">
+      <b>使用须知</b>：仅供本机授权设备上的清理用途。删除反作弊驱动（ACE / HoYoProtect / BattlEye / Vanguard 等）后对应游戏需修复或重装；请勿清理 Microsoft / Defender / 仍需使用的安全软件。
+    </div>
+    <div class="mono">PROTECT CLEANER · RELEASE TERMINAL · <span id="footYear"></span></div>
+  </div>
+</footer>
+
+<script>
+(function () {
+  "use strict";
+
+  var REPO = "SingcaiGorlan/protect-cleaner";
+  var PAGES_FEED = "https://singcaigorlan.github.io/protect-cleaner/update-manifest.json";
+
+  // 当清单无法读取（例如本地 file:// 预览或首次发布前）时的兜底数据
+  var FALLBACK = {
+    schema: 1,
+    channels: {
+      stable: { version: "1.0.0", released: "", notes: "", assets: [] }
+    }
+  };
+
+  var state = { manifest: null, channel: "stable" };
+
+  var $ = function (id) { return document.getElementById(id); };
+  var feedUrl = $("feedUrl");
+  try {
+    var u = new URL("update-manifest.json", location.href);
+    if (u.protocol === "http:" || u.protocol === "https:") feedUrl.value = u.href;
+    else feedUrl.value = PAGES_FEED;
+  } catch (e) { feedUrl.value = PAGES_FEED; }
+
+  function fmtSize(n) {
+    if (!n && n !== 0) return "—";
+    if (n < 1024) return n + " B";
+    if (n < 1048576) return (n / 1024).toFixed(1) + " KB";
+    return (n / 1048576).toFixed(2) + " MB";
+  }
+  function fmtDate(s) {
+    if (!s) return "—";
+    var d = new Date(s);
+    if (isNaN(d.getTime())) return s;
+    return d.toISOString().slice(0, 10).replace(/-/g, ".");
+  }
+  function el(tag, cls, text) {
+    var e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text !== undefined && text !== null) e.textContent = text;
+    return e;
+  }
+  function shortSha(s) { return s ? s.slice(0, 10) + "…" + s.slice(-6) : "—"; }
+
+  function channels() {
+    return (state.manifest && state.manifest.channels) || {};
+  }
+  function currentChannel() {
+    var c = channels();
+    return c[state.channel] || c["stable"] || null;
+  }
+
+  function render() {
+    var ch = currentChannel();
+    var all = channels();
+    var hasBeta = !!all.beta;
+
+    // channel chips
+    Array.prototype.forEach.call(document.querySelectorAll("#channelChips .chip"), function (b) {
+      b.classList.toggle("active", b.dataset.channel === state.channel);
+      if (b.dataset.channel === "beta" && !hasBeta) b.style.opacity = ".45";
+      else b.style.opacity = "";
+    });
+
+    if (!ch) { return; }
+    var asset = (ch.assets || [])[0] || {};
+    var ver = ch.version || "0.0.0";
+
+    $("heroVersion").textContent = "v" + ver;
+    $("heroChannel").textContent = state.channel;
+    $("termVersion").textContent = "v" + ver;
+    $("termReleased").textContent = fmtDate(ch.released) + " / " + state.channel.toUpperCase();
+    $("kvVersion").textContent = "v" + ver;
+    $("kvChannel").textContent = state.channel;
+    $("kvSize").textContent = fmtSize(asset.size);
+    $("kvSha").textContent = shortSha(asset.sha256);
+    $("kvSha").title = asset.sha256 || "";
+    $("copySha").dataset.sha = asset.sha256 || "";
+    $("changelogTag").textContent = Object.keys(all).length + " CHANNEL(S)";
+
+    var dl = $("assetDownload"), hero = $("downloadBtn"), rel = $("releaseLink");
+    if (asset.url) { dl.href = asset.url; dl.removeAttribute("disabled"); dl.textContent = "▼ 下载 " + (asset.file || ("ProtectCleaner-" + ver + ".zip")); hero.href = asset.url; }
+    else { dl.href = "#download"; dl.textContent = "▼ 尚无构建资产"; }
+    rel.href = "https://github.com/" + REPO + "/releases/tag/v" + ver;
+
+    // changelog: current manifest + known baseline entry
+    var list = $("releaseList");
+    list.innerHTML = "";
+    var entry = buildRelease(ver, ch.released, state.channel, ch.notes, asset);
+    list.appendChild(entry);
+    if (ver !== "1.0.0") {
+      list.appendChild(buildRelease("1.0.0", "", "stable",
+        "- Rust 内核驱动 ProtectCleaner.sys（WDM/no_std，无 WDk/VS 构建）\n- Everything 风格 WPF 界面，6 套主题 + 紧凑/舒适密度\n- EventBus 发布-订阅事件总线；联网更新（清单 + SHA-256 校验）\n- PowerShell 清理脚本 + 同类组件扫描脚本", {}));
+    }
+  }
+
+  function buildRelease(ver, released, channel, notes, asset) {
+    var box = el("div", "release");
+    var left = el("div");
+    left.appendChild(el("div", "rel-ver", "v" + ver));
+    var meta = el("div", "rel-meta");
+    meta.appendChild(el("span", "rel-tag", channel.toUpperCase()));
+    meta.appendChild(document.createTextNode(fmtDate(released)));
+    if (asset && asset.size) { meta.appendChild(document.createElement("br")); meta.appendChild(document.createTextNode(fmtSize(asset.size) + " · win-x64")); }
+    left.appendChild(meta);
+
+    var body = el("div", "rel-body");
+    var title = el("h4", null, ver === "1.0.0" && !released ? "INITIAL RELEASE" : "RELEASE NOTES");
+    body.appendChild(title);
+    var ul = el("ul");
+    var lines = String(notes || "").split(/\r?\n/).map(function (s) { return s.replace(/^[\-\*•]\s*/, "").trim(); }).filter(Boolean);
+    if (!lines.length) lines = ["（该版本暂无更新说明）"];
+    lines.forEach(function (line) { ul.appendChild(el("li", null, line)); });
+    body.appendChild(ul);
+    box.appendChild(left);
+    box.appendChild(body);
+    return box;
+  }
+
+  function typeLine(text) {
+    var node = $("typeLine");
+    node.classList.remove("typing");
+    node.textContent = "";
+    var i = 0;
+    var timer = setInterval(function () {
+      node.textContent = text.slice(0, ++i);
+      if (i >= text.length) { clearInterval(timer); node.classList.add("typing"); }
+    }, 16);
+  }
+
+  function loadManifest() {
+    var url = "update-manifest.json?ts=" + Date.now();
+    fetch(url, { cache: "no-store" })
+      .then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
+      .then(function (m) {
+        if (!m || !m.channels) throw new Error("invalid manifest");
+        state.manifest = m;
+        $("manifestSource").textContent = "MANIFEST ● LIVE";
+        typeLine("manifest loaded // channels: " + Object.keys(m.channels).join(", "));
+        render();
+      })
+      .catch(function () {
+        state.manifest = FALLBACK;
+        $("manifestSource").textContent = "MANIFEST ○ OFFLINE";
+        typeLine("manifest offline // showing fallback data");
+        render();
+      });
+  }
+
+  function copy(text, btn) {
+    var done = function () {
+      var old = btn.textContent;
+      btn.textContent = "已复制";
+      setTimeout(function () { btn.textContent = old; }, 1400);
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(done, function () { fallbackCopy(text); done(); });
+    } else { fallbackCopy(text); done(); }
+  }
+  function fallbackCopy(text) {
+    var ta = document.createElement("textarea");
+    ta.value = text; ta.style.position = "fixed"; ta.style.opacity = "0";
+    document.body.appendChild(ta); ta.select();
+    try { document.execCommand("copy"); } catch (e) {}
+    document.body.removeChild(ta);
+  }
+
+  $("copyFeed").addEventListener("click", function () { copy(feedUrl.value, this); });
+  $("copySha").addEventListener("click", function () {
+    var sha = this.dataset.sha;
+    if (sha) copy(sha, this);
+  });
+  Array.prototype.forEach.call(document.querySelectorAll("#channelChips .chip"), function (b) {
+    b.addEventListener("click", function () {
+      if (b.dataset.channel === "beta" && !channels().beta) return;
+      state.channel = b.dataset.channel;
+      render();
+    });
+  });
+
+  $("footYear").textContent = new Date().getFullYear();
+  loadManifest();
+})();
+</script>
+</body>
+</html>
