@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'android_bridge.dart';
 import 'models.dart';
 import 'util.dart';
 
@@ -62,15 +63,28 @@ class JunkScanner {
       ]));
       roots.add(JunkRoot('临时文件', '系统临时目录（仅删除当前用户有权限的文件）', [Directory.systemTemp.path]));
     } else if (Platform.isAndroid) {
-      roots.add(JunkRoot('应用缓存与临时文件', '当前应用缓存目录（Android 端仅可清理本应用缓存）', [Directory.systemTemp.path]));
+      roots.add(JunkRoot('应用缓存与临时文件', '当前应用缓存目录', [Directory.systemTemp.path]));
     } else {
       roots.add(JunkRoot('临时文件', '系统临时目录', [Directory.systemTemp.path]));
     }
     return roots;
   }
 
+  /// Android：通过原生通道获取垃圾根目录（其他应用外部缓存 / 缩略图需授予“所有文件访问权限”）
+  static Future<List<JunkRoot>> _androidRoots() async {
+    final native = await AndroidBridge.junkRoots();
+    if (native != null && native.groups.isNotEmpty) {
+      final out = <JunkRoot>[];
+      for (final g in native.groups) {
+        if (g.paths.isNotEmpty) out.add(JunkRoot(g.title, g.description, g.paths));
+      }
+      if (out.isNotEmpty) return out;
+    }
+    return defaultRoots();
+  }
+
   static Future<List<JunkGroup>> scan({List<JunkRoot>? roots, void Function(String path)? onProgress}) async {
-    final source = roots ?? defaultRoots();
+    final source = roots ?? (Platform.isAndroid ? await _androidRoots() : defaultRoots());
     final groups = <JunkGroup>[];
     for (var i = 0; i < source.length; i++) {
       final r = source[i];

@@ -36,7 +36,8 @@ app/
 | **Windows** | 调用同目录 / PATH 的 `pctl.exe scan --json`（服务、内核驱动、已知自保护家族、启动类型、签名者） | 高危/关注/普通（与 WPF 版一致） | 调用 `pctl.exe clean <名> --yes`（停止→杀进程→删服务/注册表→删文件/计划重启删除；需管理员） |
 | **macOS** | `~/Library/LaunchAgents`、`/Library/LaunchAgents`、`/Library/LaunchDaemons`、`StartupItems`（解析 plist `Label`） | 已知厂商关键字=高危；第三方 LaunchDaemon/StartupItem=关注；第三方用户代理=普通；Apple 系统项跳过 | 移入 `~/.protectcleaner/quarantine/` 隔离 + `launchctl bootout`（可恢复） |
 | **Linux** | `~/.config/autostart`、`/etc/xdg/autostart` 的 `.desktop`；`/etc/systemd/system/*.wants` 中已启用的第三方 `.service` | 已知厂商关键字=高危；第三方用户自启=关注；系统级第三方=普通；内置系统单元白名单跳过 | 移入 `~/.protectcleaner/quarantine/` + `systemctl disable --now <unit>` |
-| **Android / HarmonyOS** | 当前版本仅支持垃圾清理；风险项枚举需原生通道（Kotlin/ArkTS MethodChannel，后续迭代） | — | — |
+| **Android** | 原生 MethodChannel（Kotlin）：无障碍服务开启（`ENABLED_ACCESSIBILITY_SERVICES`）、设备管理器（`activeAdmins`）、悬浮窗（`SYSTEM_ALERT_WINDOW`）、安装未知应用（`REQUEST_INSTALL_PACKAGES`）、已知厂商应用（用户安装包名/名称关键字）；需 `QUERY_ALL_PACKAGES` | 打开对应系统设置页（无障碍 / 悬浮窗授权 / 安装未知应用 / 应用详情），用户处理后返回重新扫描 |
+| **HarmonyOS** | 同 Android 思路，经 OpenHarmony Flutter 分支或 ArkUI 壳 + 原生通道实现（后续迭代） | — | — |
 
 ### 垃圾清理（本机，仅当前用户有权限的目录）
 
@@ -45,7 +46,7 @@ app/
 | Windows | TEMP / `%LOCALAPPDATA%\Temp`、Chrome/Edge Cache + Code Cache、CrashDumps、npm/pip/NuGet 缓存、INetCache、Firefox Profiles |
 | macOS | `~/Library/Caches`、`~/Library/Logs`、Xcode DerivedData、TMPDIR |
 | Linux | `~/.cache`（XDG）、`~/.local/share/Trash/files`、npm/cargo/gradle 缓存、临时目录 |
-| Android | 当前应用缓存与临时目录（`Directory.systemTemp`） |
+| Android | 应用自身 cache/code_cache/外部 cache；授予 **所有文件访问（MANAGE_EXTERNAL_STORAGE）** 后：其他应用 `Android/data/*/cache`、`code_cache`、相册缩略图 `DCIM/.thumbnails`、`Pictures/.thumbnails`（界面有授权引导条） |
 
 清理实现要点：`dart:io` 递归统计大小与文件数；删除时跳过符号链接、只删除目录内容不删根目录、统计失败（占用/无权限）数量；UI 默认全选并二次确认，展示释放空间/删除文件数/跳过数量。
 

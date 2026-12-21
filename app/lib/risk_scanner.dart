@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'android_bridge.dart';
 import 'models.dart';
 import 'util.dart';
 
@@ -16,9 +17,10 @@ class RiskScanner {
     if (Platform.isWindows) return _scanWindows();
     if (Platform.isMacOS) return _scanMac();
     if (Platform.isLinux) return _scanLinux();
+    if (Platform.isAndroid) return _scanAndroid();
     return const RiskScanResult(
       items: [],
-      note: '当前平台（Android / HarmonyOS）暂不支持本机风险项枚举；可使用“垃圾清理”。',
+      note: '当前平台暂不支持本机风险项枚举；可使用“垃圾清理”。',
     );
   }
 
@@ -250,10 +252,27 @@ class RiskScanner {
     return RiskScanResult(items: items, note: items.isEmpty ? '未发现第三方自启动项。' : null);
   }
 
+  // ------------------------------------------------------------ Android (native channel)
+
+  static Future<RiskScanResult> _scanAndroid() async {
+    try {
+      return await AndroidBridge.scanRisks();
+    } catch (e) {
+      return RiskScanResult(items: [], note: 'Android 原生通道调用失败：$e');
+    }
+  }
+
   // ------------------------------------------------------------ remediate
 
   /// 处置单个风险项：Windows 走 pctl clean；macOS/Linux 隔离启动项并尝试禁用
   static Future<String> remediate(RiskItem item) async {
+    if (Platform.isAndroid) {
+      try {
+        return await AndroidBridge.remediate(item.id);
+      } catch (e) {
+        return '打开系统设置失败：$e';
+      }
+    }
     if (Platform.isWindows) {
       final pctl = _findPctl();
       if (pctl == null) return '未找到 pctl.exe，无法清理 ${item.id}';

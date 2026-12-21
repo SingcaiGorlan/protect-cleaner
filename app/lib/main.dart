@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 
+import 'android_bridge.dart';
 import 'junk_scanner.dart';
 import 'models.dart';
 import 'risk_scanner.dart';
@@ -189,9 +190,11 @@ class _RiskViewState extends State<_RiskView> {
               if (targets.length > 12) Text('… 以及其余 ${targets.length - 12} 项'),
               const SizedBox(height: 10),
               Text(
-                Platform.isWindows
-                    ? 'Windows：通过 pctl clean 停止并删除服务/驱动/文件（需要以管理员身份运行本应用；反作弊驱动删除后对应游戏需修复）。'
-                    : '将把启动项配置文件移动到 ~/.protectcleaner/quarantine 隔离，并尝试禁用对应服务（可恢复）。',
+                Platform.isAndroid
+                    ? 'Android：将打开对应系统设置页（无障碍 / 悬浮窗 / 安装未知应用 / 应用详情），请在其中关闭权限、停用或卸载，返回后点“重新扫描”。'
+                    : Platform.isWindows
+                        ? 'Windows：通过 pctl clean 停止并删除服务/驱动/文件（需要以管理员身份运行本应用；反作弊驱动删除后对应游戏需修复）。'
+                        : '将把启动项配置文件移动到 ~/.protectcleaner/quarantine 隔离，并尝试禁用对应服务（可恢复）。',
                 style: const TextStyle(fontSize: 12),
               ),
             ],
@@ -438,6 +441,7 @@ class _JunkViewState extends State<_JunkView> {
   List<JunkGroup> _groups = [];
   final Set<String> _selected = {};
   String _status = '';
+  bool _androidNeedsAllFiles = false;
 
   @override
   void initState() {
@@ -446,6 +450,10 @@ class _JunkViewState extends State<_JunkView> {
   }
 
   Future<void> _scan() async {
+    if (Platform.isAndroid) {
+      final ok = await AndroidBridge.hasAllFilesAccess();
+      if (mounted) setState(() => _androidNeedsAllFiles = !ok);
+    }
     setState(() {
       _scanning = true;
       _status = '正在统计缓存 / 临时文件…';
@@ -544,6 +552,46 @@ class _JunkViewState extends State<_JunkView> {
           ),
         ),
         if (_scanning || _cleaning) const LinearProgressIndicator(minHeight: 3),
+        if (Platform.isAndroid && _androidNeedsAllFiles)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+            child: Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: cs.surface,
+                border: Border.all(color: _amber.withValues(alpha: 0.55)),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('授予“所有文件访问权限”可清理更多垃圾',
+                      style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5)),
+                  const SizedBox(height: 4),
+                  Text(
+                    '当前仅能清理本应用缓存。授权后可扫描并清理其他应用的 Android/data/*/cache、code_cache 与相册缩略图 .thumbnails（不会删除个人照片/文档）。',
+                    style: TextStyle(fontSize: 12, color: cs.onSurface.withValues(alpha: 0.78)),
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      FilledButton.icon(
+                        onPressed: () async {
+                          await AndroidBridge.requestAllFilesAccess();
+                          if (!mounted) return;
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(content: Text('请在系统设置中开启“所有文件访问”，返回后点击“重新扫描”')),
+                          );
+                        },
+                        icon: const Icon(Icons.folder_shared_outlined, size: 18),
+                        label: const Text('去授权所有文件访问'),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
         Expanded(
           child: _groups.isEmpty
               ? Center(
