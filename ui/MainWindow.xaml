@@ -1,6 +1,7 @@
 <Window x:Class="ProtectCleaner.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Icon="Resources/icon.ico"
         Title="ProtectCleaner" Height="820" Width="1320" MinHeight="600" MinWidth="1060"
         WindowStartupLocation="CenterScreen"
         Background="{DynamicResource BgBrush}"

@@ -11,6 +11,7 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <Version>1.0.0</Version>
     <Product>ProtectCleaner CLI</Product>
+    <ApplicationIcon>..\assets\icon.ico</ApplicationIcon>
     <Description>ProtectCleaner 命令行接口（pctl）</Description>
   </PropertyGroup>
 

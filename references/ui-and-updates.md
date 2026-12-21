@@ -96,7 +96,11 @@ powershell -ExecutionPolicy Bypass -File scripts\Publish-Update.ps1 `
   windows-latest 安装 .NET 10 + MSYS2 mingw-w64 + Rust GNU target → `driver/build.ps1` 构建 `.sys` →
   `scripts/Publish-Update.ps1` 构建 UI+CLI、打包 zip、生成清单（资产 URL 指向 GitHub Release）→
   `softprops/action-gh-release` 创建 Release → 提交 `docs/update-manifest.json` 回 main（GitHub Pages 源为 main:/docs）。
-- **发布网页**：`docs/index.html`（明日方舟风格：黑底/琥珀黄/硬切角/警示条纹/终端读数），运行时 fetch 同目录 `update-manifest.json`
-  渲染版本、下载按钮、大小、SHA-256、频道切换与更新日志；离线或首次发布前回退到内置 v1.0.0 数据。
+- **发布网页**：`docs/index.html`（明日方舟风格：硬切角/警示条纹/终端读数/琥珀强调），提供 **SLATE 深灰蓝**（默认，避免纯黑看不清）
+  与 **PAPER 纸白** 双主题（右上角切换，localStorage 记忆）；运行时 fetch 同目录 `update-manifest.json`
+  渲染版本、下载按钮、大小、SHA-256、频道切换与更新日志；离线时回退到内置数据。站点 favicon/icon 来自 `assets/icon.png`、`docs/favicon.ico`。
+- **图标**：`assets/icon.svg` 为设计源（切角深灰蓝底板 + 白色盾牌 + 琥珀斜切带），`assets/make-icon.ps1` 用 System.Drawing
+  生成 `icon.ico`（16/24/32/48/64/128/256，PNG 压缩条目）与 `icon.png` / `icon-512.png`；已通过 `<ApplicationIcon>` 嵌入
+  `ProtectCleaner.exe` 与 `pctl.exe`，WPF 窗口图标为 `Resources/icon.ico`。
 - **CLI**：见 `references/cli.md`（`pctl.exe` 与界面同目录）。
 - **注意**：更新流程只替换程序目录文件，不动 `settings.json` 与清理日志。

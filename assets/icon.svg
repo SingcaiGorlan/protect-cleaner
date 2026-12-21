@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <!-- ProtectCleaner icon: clipped slate tile + white shield + amber slash -->
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#2C3442"/>
+      <stop offset="1" stop-color="#11151B"/>
+    </linearGradient>
+    <linearGradient id="shield" x1="0" y1="0" x2="0.6" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#C9D2DE"/>
+    </linearGradient>
+  </defs>
+
+  <polygon points="40,40 392,40 472,120 472,472 120,472 40,392"
+           fill="url(#tile)" stroke="#4D596B" stroke-width="12" stroke-linejoin="miter"/>
+  <line x1="392" y1="40" x2="472" y2="120" stroke="#FFC400" stroke-width="14"/>
+
+  <polygon points="148,132 364,132 364,282 256,408 148,282"
+           fill="url(#shield)" stroke="#8D99AA" stroke-width="10" stroke-linejoin="miter"/>
+
+  <line x1="104" y1="408" x2="408" y2="104" stroke="#11151B" stroke-width="56" stroke-linecap="square"/>
+  <line x1="104" y1="408" x2="408" y2="104" stroke="#FFC400" stroke-width="32" stroke-linecap="square"/>
+</svg>

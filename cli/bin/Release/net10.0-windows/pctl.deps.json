@@ -6,7 +6,7 @@
   "compilationOptions": {},
   "targets": {
     ".NETCoreApp,Version=v10.0": {
-      "pctl/1.0.1": {
+      "pctl/1.0.2": {
         "runtime": {
           "pctl.dll": {}
         }
@@ -14,7 +14,7 @@
     }
   },
   "libraries": {
-    "pctl/1.0.1": {
+    "pctl/1.0.2": {
       "type": "project",
       "serviceable": false,
       "sha512": ""

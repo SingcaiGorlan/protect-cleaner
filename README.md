@@ -55,6 +55,7 @@ protect-cleaner/
 │   └── ui/ProtectCleaner.exe    # 已发布 WPF 界面 + 同目录 ProtectCleaner.sys
 ├── scripts/Publish-Update.ps1   # 更新发布端：打包 UI+CLI + SHA-256 + 生成 update-manifest.json
 ├── cli/                         # 命令行接口 pctl（net10.0-windows 控制台）
+├── assets/                      # 图标：icon.svg / icon.ico（16..256）/ icon.png / make-icon.ps1
 ├── docs/                        # GitHub Pages 发布网页（明日方舟风格）+ update-manifest.json
 ├── .github/workflows/release.yml# CI：打 tag v* 自动构建驱动/界面/CLI → Release → 更新清单
 ├── references/ui-and-updates.md # 界面/主题/快捷键/EventBus/联网更新协议
