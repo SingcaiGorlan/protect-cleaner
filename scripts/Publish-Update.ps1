@@ -53,6 +53,12 @@ if (-not $SkipBuild) {
     if ($LASTEXITCODE -ne 0) { throw "dotnet publish UI 失败 ($LASTEXITCODE)" }
     & dotnet publish $cliProj -c $Configuration -o $uiDir "-p:Version=$Version" --nologo
     if ($LASTEXITCODE -ne 0) { throw "dotnet publish CLI (pctl) 失败 ($LASTEXITCODE)" }
+    $shellProj = Join-Path $root 'shell\PclShell.csproj'
+    if (Test-Path $shellProj) {
+        $shellOut = Join-Path $uiDir 'shell'
+        & dotnet publish $shellProj -c $Configuration -o $shellOut --nologo
+        if ($LASTEXITCODE -ne 0) { throw "dotnet publish PclSearch 失败 ($LASTEXITCODE)" }
+    }
 } else {
     Write-Host "[1/4] 跳过构建（-SkipBuild），使用现有 $uiDir"
 }
@@ -63,7 +69,11 @@ if (-not (Test-Path (Join-Path $uiDir 'ProtectCleaner.exe'))) {
 
 # 将 Rust 核心 CLI（pcl.exe：文件索引 + Everything 式查询）一并打入便携包
 $pclExe = Join-Path $root 'core\target\x86_64-pc-windows-gnu\release\pcl.exe'
-if (Test-Path $pclExe) { Copy-Item -LiteralPath $pclExe -Destination (Join-Path $uiDir 'pcl.exe') -Force }
+if (Test-Path $pclExe) {
+    Copy-Item -LiteralPath $pclExe -Destination (Join-Path $uiDir 'pcl.exe') -Force
+    $shellDir = Join-Path $uiDir 'shell'
+    if (Test-Path $shellDir) { Copy-Item -LiteralPath $pclExe -Destination (Join-Path $shellDir 'pcl.exe') -Force }
+}
 
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 $zipName = "ProtectCleaner-$Version-win-x64.zip"

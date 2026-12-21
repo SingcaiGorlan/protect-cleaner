@@ -513,6 +513,7 @@ fn usage() {
     println!("  pcl index [--root <目录>]... [--threads N]    建立/更新文件索引（默认当前盘用户主目录所在盘）");
     println!("  pcl query \"<表达式>\" [--sort size|name|date|path] [--desc] [--limit N] [--json] [--stats]");
     println!("  pcl info                                      显示索引统计");
+    println!("  pcl serve                                     常驻查询服务（stdin 每行: sort<TAB>desc<TAB>limit<TAB>query，stdout 返回 JSON 行）");
     println!("  pcl help | --version\n");
     println!("查询语法示例:");
     println!("  ext:log;tmp           扩展名过滤        size:>100MB     大小过滤（> < >= <= .. 区间）");
@@ -540,6 +541,7 @@ fn main() {
         "index" => cmd_index(&args[1..]),
         "query" => cmd_query(&args[1..]),
         "info" => cmd_info(),
+        "serve" => cmd_serve(),
         other => { eprintln!("未知命令: {}（用 pcl help 查看用法）", other); std::process::exit(2); }
     }
 }
@@ -559,6 +561,75 @@ fn default_root() -> PathBuf {
     }
     #[cfg(not(windows))]
     { p }
+}
+
+fn run_query_json(idx: &Index, expr: &str, sort: &str, desc: bool, limit: usize) -> String {
+    let t0 = Instant::now();
+    let q = parse_query(expr);
+    let mut hits: Vec<&Entry> = idx.entries.iter().filter(|e| matches(e, &q)).collect();
+    match sort {
+        "size" => hits.sort_by(|a, b| a.size.cmp(&b.size).then_with(|| a.rel.cmp(&b.rel))),
+        "date" => hits.sort_by(|a, b| a.mtime.cmp(&b.mtime).then_with(|| a.rel.cmp(&b.rel))),
+        "path" => hits.sort_by(|a, b| a.rel.cmp(&b.rel)),
+        _ => hits.sort_by(|a, b| {
+            let an = a.rel.rsplit(['\\', '/']).next().unwrap_or(&a.rel).to_lowercase();
+            let bn = b.rel.rsplit(['\\', '/']).next().unwrap_or(&b.rel).to_lowercase();
+            an.cmp(&bn).then_with(|| a.rel.cmp(&b.rel))
+        }),
+    }
+    if desc { hits.reverse(); }
+    let total = hits.len();
+    let total_size: u64 = hits.iter().filter(|e| !e.is_dir).map(|e| e.size).sum();
+    if limit > 0 && hits.len() > limit { hits.truncate(limit); }
+    let elapsed = t0.elapsed();
+    let roots: Vec<&str> = idx.root.split(';').collect();
+    let full = |rel: &str| -> String {
+        if rel.len() > 1 && rel.as_bytes()[1] == b':' { rel.to_string() }
+        else {
+            let r = roots.first().copied().unwrap_or("");
+            format!("{}{}{}", r.trim_end_matches(['\\', '/']), std::path::MAIN_SEPARATOR, rel)
+        }
+    };
+    let mut out = String::with_capacity(256 + hits.len() * 160);
+    out.push_str(&format!("{{\"total\":{},\"totalBytes\":{},\"elapsedMs\":{:.2},\"indexCount\":{},\"items\":[",
+        total, total_size, elapsed.as_secs_f64() * 1000.0, idx.entries.len()));
+    for (i, e) in hits.iter().enumerate() {
+        let name = e.rel.rsplit(['\\', '/']).next().unwrap_or(&e.rel);
+        let path = full(&e.rel);
+        if i > 0 { out.push(','); }
+        out.push_str(&format!("{{\"name\":\"{}\",\"path\":\"{}\",\"size\":{},\"mtime\":{},\"isDir\":{}}}",
+            json_escape(name), json_escape(&path), e.size, e.mtime, e.is_dir));
+    }
+    out.push_str("]}");
+    out
+}
+
+fn cmd_serve() {
+    use std::io::{BufRead, Write};
+    let idx = match load_index() {
+        Ok(x) => x,
+        Err(e) => { eprintln!("未找到索引: {}", e); std::process::exit(1); }
+    };
+    let stdin = std::io::stdin();
+    let stdout = std::io::stdout();
+    let mut out = std::io::BufWriter::new(stdout.lock());
+    // 首行返回索引统计（供壳初始化状态栏）
+    let _ = writeln!(out, "{{\"ready\":true,\"root\":\"{}\",\"indexCount\":{},\"builtAt\":{}}}",
+        json_escape(&idx.root), idx.entries.len(), idx.built_at);
+    let _ = out.flush();
+    for line in stdin.lock().lines() {
+        let line = match line { Ok(l) => l, Err(_) => break };
+        if line.trim().is_empty() { continue; }
+        let parts: Vec<&str> = line.splitn(4, '\t').collect();
+        let (sort, desc, limit, expr) = match parts.len() {
+            4 => (parts[0], parts[1] == "1", parts[2].parse::<usize>().unwrap_or(500), parts[3]),
+            1 => ("name", false, 500usize, parts[0]),
+            _ => ("name", false, 500usize, ""),
+        };
+        let resp = run_query_json(&idx, expr, sort, desc, limit);
+        let _ = writeln!(out, "{}", resp);
+        let _ = out.flush();
+    }
 }
 
 fn cmd_index(args: &[String]) {

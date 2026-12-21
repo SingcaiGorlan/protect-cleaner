@@ -28,3 +28,5 @@ dist/
 /app/android/.gradle/
 /app/android/local.properties
 /core/target/
+/shell/bin/
+/shell/obj/

@@ -1,0 +1,395 @@
+using System.Collections.Concurrent;
+using System.Collections.ObjectModel;
+using System.Diagnostics;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Text.Json;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Data;
+using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Threading;
+
+namespace PclShell;
+
+public sealed class Row
+{
+    public string Name { get; set; } = "";
+    public string Path { get; set; } = "";
+    public string Dir { get; set; } = "";
+    public long Size { get; set; }
+    public long Mtime { get; set; }
+    public bool IsDir { get; set; }
+    public string SizeText { get; set; } = "";
+    public string TimeText { get; set; } = "";
+}
+
+public partial class MainWindow : Window
+{
+    private const int ShowLimit = 1000;
+    private readonly ObservableCollection<Row> _rows = new();
+    private readonly DispatcherTimer _debounce = new() { Interval = TimeSpan.FromMilliseconds(110) };
+    private readonly SemaphoreSlim _sendLock = new(1, 1);
+    private readonly ConcurrentQueue<TaskCompletionSource<string>> _pending = new();
+    private Process? _pcl;
+    private StreamWriter? _stdin;
+    private string? _pclPath;
+    private string _sort = "name";
+    private bool _desc;
+    private long _indexCount;
+    private string _indexRoot = "";
+    private bool _ready;
+    private bool _busy;
+
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
+
+    public MainWindow()
+    {
+        InitializeComponent();
+        Grid.ItemsSource = _rows;
+        _debounce.Tick += (_, _) =>
+        {
+            _debounce.Stop();
+            _ = RunQueryAsync();
+        };
+    }
+
+    private void OnLoaded(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var hwnd = new WindowInteropHelper(this).Handle;
+            int dark = 1;
+            DwmSetWindowAttribute(hwnd, 20, ref dark, sizeof(int));
+        }
+        catch { }
+        SearchBox.Focus();
+        _ = InitAsync();
+    }
+
+    private void OnClosing(object? s, System.ComponentModel.CancelEventArgs e)
+    {
+        try { if (_pcl is { HasExited: false }) _pcl.Kill(true); } catch { }
+    }
+
+    // ------------------------------------------------------------------ pcl process
+
+    private static string? FindPcl()
+    {
+        var bases = new List<string> { AppContext.BaseDirectory };
+        var d = new DirectoryInfo(AppContext.BaseDirectory);
+        for (int i = 0; i < 4 && d.Parent is not null; i++) { d = d.Parent; bases.Add(d.FullName); }
+        bases.Add(Environment.CurrentDirectory);
+        foreach (var b in bases)
+        {
+            var direct = System.IO.Path.Combine(b, "pcl.exe");
+            if (File.Exists(direct)) return direct;
+            var bin = System.IO.Path.Combine(b, "bin", "pcl.exe");
+            if (File.Exists(bin)) return bin;
+        }
+        return null;
+    }
+
+    private async Task InitAsync()
+    {
+        _pclPath = FindPcl();
+        if (_pclPath is null)
+        {
+            SetStatus("未找到 pcl.exe（请将 pcl.exe 放在本程序目录或 …\\bin\\ 下；可用 pcl index 建立索引）", "");
+            return;
+        }
+        await StartServeAsync();
+    }
+
+    private async Task StartServeAsync()
+    {
+        if (_pclPath is null) return;
+        _ready = false;
+        SetStatus("正在启动 pcl 引擎…", "");
+        var psi = new ProcessStartInfo(_pclPath, "serve")
+        {
+            WorkingDirectory = System.IO.Path.GetDirectoryName(_pclPath)!,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardInput = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            StandardInputEncoding = new UTF8Encoding(false),
+            StandardOutputEncoding = Encoding.UTF8,
+        };
+        try
+        {
+            _pcl = Process.Start(psi);
+            if (_pcl is null) { SetStatus("无法启动 pcl.exe", ""); return; }
+            _stdin = _pcl.StandardInput;
+            _ = Task.Run(() => ReadLoopAsync(_pcl));
+            var deadline = DateTime.UtcNow.AddSeconds(5);
+            while (!_ready && DateTime.UtcNow < deadline) await Task.Delay(60);
+            if (!_ready)
+            {
+                SetStatus("pcl 尚未建立索引：请按 F5 或运行 pcl index 建索引", "");
+                return;
+            }
+            await RunQueryAsync();
+        }
+        catch (Exception ex)
+        {
+            SetStatus("启动 pcl 失败: " + ex.Message, "");
+        }
+    }
+
+    private async Task ReadLoopAsync(Process proc)
+    {
+        try
+        {
+            var reader = proc.StandardOutput;
+            string? line;
+            while ((line = await reader.ReadLineAsync()) is not null)
+            {
+                if (!_ready)
+                {
+                    // 首行：ready 信息
+                    try
+                    {
+                        using var doc = JsonDocument.Parse(line);
+                        _indexCount = doc.RootElement.TryGetProperty("indexCount", out var ic) ? ic.GetInt64() : 0;
+                        _indexRoot = doc.RootElement.TryGetProperty("root", out var rt) ? (rt.GetString() ?? "") : "";
+                    }
+                    catch { }
+                    _ready = true;
+                    continue;
+                }
+                if (_pending.TryDequeue(out var tcs)) tcs.TrySetResult(line);
+            }
+        }
+        catch { }
+        while (_pending.TryDequeue(out var tcs)) tcs.TrySetResult("{\"total\":0,\"totalBytes\":0,\"elapsedMs\":0,\"items\":[]}");
+    }
+
+    private async Task<string> QueryRawAsync(string line)
+    {
+        if (_stdin is null || !_ready) return "{\"total\":0,\"totalBytes\":0,\"elapsedMs\":0,\"items\":[]}";
+        await _sendLock.WaitAsync();
+        try
+        {
+            var tcs = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+            _pending.Enqueue(tcs);
+            await _stdin.WriteLineAsync(line);
+            await _stdin.FlushAsync();
+            var done = await Task.WhenAny(tcs.Task, Task.Delay(15000));
+            if (done != tcs.Task) return "{\"total\":0,\"totalBytes\":0,\"elapsedMs\":0,\"items\":[]}";
+            return await tcs.Task;
+        }
+        finally { _sendLock.Release(); }
+    }
+
+    // ------------------------------------------------------------------ query / UI
+
+    private void OnSearchChanged(object sender, TextChangedEventArgs e)
+    {
+        _debounce.Stop();
+        _debounce.Start();
+    }
+
+    private async Task RunQueryAsync()
+    {
+        if (_busy) return;
+        if (!_ready) return;
+        _busy = true;
+        try
+        {
+            var q = SearchBox.Text.Trim();
+            var line = $"{_sort}\t{(_desc ? "1" : "0")}\t{ShowLimit}\t{q}";
+            var json = await QueryRawAsync(line);
+            Populate(json);
+        }
+        catch (Exception ex)
+        {
+            SetStatus("查询失败: " + ex.Message, "");
+        }
+        finally { _busy = false; }
+    }
+
+    private void Populate(string json)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            var root = doc.RootElement;
+            long total = root.TryGetProperty("total", out var t) ? t.GetInt64() : 0;
+            long totalBytes = root.TryGetProperty("totalBytes", out var tb) ? tb.GetInt64() : 0;
+            double ms = root.TryGetProperty("elapsedMs", out var el) ? el.GetDouble() : 0;
+            long idxCount = root.TryGetProperty("indexCount", out var ic) ? ic.GetInt64() : _indexCount;
+
+            _rows.Clear();
+            if (root.TryGetProperty("items", out var items) && items.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var it in items.EnumerateArray())
+                {
+                    var name = it.GetProperty("name").GetString() ?? "";
+                    var path = it.GetProperty("path").GetString() ?? "";
+                    var isDir = it.TryGetProperty("isDir", out var d) && d.GetBoolean();
+                    var size = it.TryGetProperty("size", out var sz) ? sz.GetInt64() : 0;
+                    var mtime = it.TryGetProperty("mtime", out var mt) ? mt.GetInt64() : 0;
+                    var dir = path.Length > name.Length ? path[..^(name.Length)].TrimEnd('\\', '/') : "";
+                    _rows.Add(new Row
+                    {
+                        Name = name,
+                        Path = path,
+                        Dir = dir,
+                        Size = size,
+                        Mtime = mtime,
+                        IsDir = isDir,
+                        SizeText = isDir ? "<DIR>" : FormatSize(size),
+                        TimeText = mtime > 0 ? DateTimeOffset.FromUnixTimeSeconds(mtime).LocalDateTime.ToString("yyyy-MM-dd HH:mm") : "",
+                    });
+                }
+            }
+            var shown = _rows.Count;
+            StatsText.Text = $"匹配 {total:N0} 项 · 共 {FormatSize(totalBytes)}" + (total > shown ? $" · 显示前 {shown} 项" : "");
+            ElapsedText.Text = $"查询 {ms:F1} ms · 索引 {idxCount:N0} 项 · 排序 {_sort}{(_desc ? " ↓" : " ↑")}";
+        }
+        catch (Exception ex)
+        {
+            SetStatus("解析结果失败: " + ex.Message, "");
+        }
+    }
+
+    private static string FormatSize(long n)
+    {
+        if (n < 1024) return $"{n} B";
+        if (n < 1048576) return $"{n / 1024.0:F1} KB";
+        if (n < 1073741824) return $"{n / 1048576.0:F1} MB";
+        return $"{n / 1073741824.0:F2} GB";
+    }
+
+    private void SetStatus(string left, string right)
+    {
+        StatsText.Text = left;
+        ElapsedText.Text = right;
+    }
+
+    // ------------------------------------------------------------------ sorting
+
+    private void OnSorting(object sender, DataGridSortingEventArgs e)
+    {
+        var key = e.Column.SortMemberPath switch
+        {
+            "Name" => "name",
+            "Size" => "size",
+            "Mtime" => "date",
+            "Path" => "path",
+            _ => "name",
+        };
+        if (_sort == key) _desc = !_desc;
+        else { _sort = key; _desc = key == "size" || key == "date"; }
+        e.Handled = true;
+        // 更新表头方向指示
+        foreach (var c in Grid.Columns)
+            c.SortDirection = c.SortMemberPath == e.Column.SortMemberPath
+                ? (_desc ? System.ComponentModel.ListSortDirection.Descending : System.ComponentModel.ListSortDirection.Ascending)
+                : null;
+        _ = RunQueryAsync();
+    }
+
+    // ------------------------------------------------------------------ actions
+
+    private Row? Selected => Grid.SelectedItem as Row;
+
+    private void OpenRow(Row? r)
+    {
+        if (r is null) return;
+        try
+        {
+            if (r.IsDir) Process.Start(new ProcessStartInfo("explorer.exe", $"\"{r.Path}\"") { UseShellExecute = true });
+            else Process.Start(new ProcessStartInfo(r.Path) { UseShellExecute = true });
+        }
+        catch (Exception ex) { SetStatus("打开失败: " + ex.Message, ""); }
+    }
+
+    private void OpenFolder(Row? r)
+    {
+        if (r is null) return;
+        try
+        {
+            if (r.IsDir) Process.Start(new ProcessStartInfo("explorer.exe", $"\"{r.Path}\"") { UseShellExecute = true });
+            else Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{r.Path}\"") { UseShellExecute = true });
+        }
+        catch (Exception ex) { SetStatus("打开目录失败: " + ex.Message, ""); }
+    }
+
+    private void OnGridDoubleClick(object sender, MouseButtonEventArgs e) => OpenRow(Selected);
+    private void OnOpen(object sender, RoutedEventArgs e) => OpenRow(Selected);
+    private void OnOpenFolder(object sender, RoutedEventArgs e) => OpenFolder(Selected);
+
+    private void CopyText(string text, string what)
+    {
+        try { Clipboard.SetText(text); SetStatus($"已复制{what}", ElapsedText.Text); } catch { }
+    }
+
+    private void OnCopyPath(object sender, RoutedEventArgs e) { if (Selected is { } r) CopyText(r.Path, "路径"); }
+    private void OnCopyName(object sender, RoutedEventArgs e) { if (Selected is { } r) CopyText(r.Name, "文件名"); }
+
+    // ------------------------------------------------------------------ keys
+
+    private void OnPreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        var mods = Keyboard.Modifiers;
+        if (e.Key == Key.F5) { e.Handled = true; _ = ReindexAsync(); return; }
+        if (e.Key == Key.L && mods == ModifierKeys.Control) { e.Handled = true; SearchBox.Focus(); SearchBox.SelectAll(); return; }
+        if (e.Key == Key.Escape) { e.Handled = true; if (SearchBox.Text.Length > 0) SearchBox.Clear(); else Grid.Focus(); return; }
+        if (SearchBox.IsKeyboardFocusWithin && (e.Key == Key.Down || e.Key == Key.Up) && _rows.Count > 0)
+        {
+            e.Handled = true;
+            int idx = Grid.SelectedIndex;
+            idx = e.Key == Key.Down ? Math.Min(_rows.Count - 1, idx + 1) : Math.Max(0, idx - 1);
+            Grid.SelectedIndex = idx;
+            Grid.ScrollIntoView(Grid.SelectedItem);
+            return;
+        }
+        if (e.Key == Key.Enter)
+        {
+            e.Handled = true;
+            if (mods == ModifierKeys.Control) OpenFolder(Selected); else OpenRow(Selected);
+            return;
+        }
+        if (e.Key == Key.C && mods == ModifierKeys.Control) { e.Handled = true; if (Selected is { } r) CopyText(r.Path, "路径"); }
+    }
+
+    // ------------------------------------------------------------------ reindex
+
+    private async void OnReindex(object sender, RoutedEventArgs e) => await ReindexAsync();
+
+    private async Task ReindexAsync()
+    {
+        if (_pclPath is null || _busy) return;
+        _busy = true;
+        try
+        {
+            SetStatus("正在重建索引（pcl index）…", "");
+            try { if (_pcl is { HasExited: false }) _pcl.Kill(true); } catch { }
+            _ready = false;
+            _stdin = null;
+            var psi = new ProcessStartInfo(_pclPath, "index C:\\")
+            {
+                UseShellExecute = false, CreateNoWindow = true,
+                RedirectStandardOutput = true, RedirectStandardError = true,
+                StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8,
+            };
+            using var proc = Process.Start(psi);
+            if (proc is not null)
+            {
+                var output = await proc.StandardOutput.ReadToEndAsync();
+                await proc.WaitForExitAsync();
+                var last = output.Split('\n', StringSplitOptions.RemoveEmptyEntries).LastOrDefault()?.Trim() ?? "";
+                SetStatus("索引完成: " + last, "");
+            }
+            await StartServeAsync();
+        }
+        catch (Exception ex) { SetStatus("重建索引失败: " + ex.Message, ""); }
+        finally { _busy = false; }
+    }
+}

@@ -75,6 +75,15 @@ pcl info
 
 实测（本机，索引 790,743 条目）：查询返回 **65–165 ms**（含读取 106MB 索引文件），索引建立 3.15s（用户目录 35 万条目）/ 17.4s（全盘 79 万条目）。`pcl.exe` 会随 Windows 便携包一起发布。
 
+### PclSearch 桌面壳（Everything 风格，WPF 原生）
+
+`shell/` 是基于 `pcl serve` 的 Everything 风格原型桌面壳（`PclSearch.exe`，随 Windows 便携包 `shell/` 目录发布）：
+
+- 顶部搜索框置顶、边打字边出结果（110ms 防抖，常驻 `pcl serve` 进程免重复加载索引）
+- 密集表格：名称 / 路径 / 大小 / 修改时间，列头点击排序（名称、大小、时间、路径），虚拟化支持大结果集（最多显示 1000 行）
+- 键盘：输入即搜、↑↓ 移动选中（焦点仍在搜索框）、Enter 打开、Ctrl+Enter 打开所在文件夹、Ctrl+C 复制路径、Ctrl+L 聚焦搜索、Esc 清空、F5 重建索引 `pcl index C:\`
+- 右键菜单：打开 / 打开所在文件夹 / 复制路径 / 复制文件名；状态栏显示匹配数、总大小、查询耗时与索引条目数
+
 ## 下载与平台支持
 
 从[发布页](https://singcaigorlan.github.io/protect-cleaner/)或 [Releases](https://github.com/SingcaiGorlan/protect-cleaner/releases/latest) 下载。每次发版由 GitHub Actions 自动产出：
@@ -170,6 +179,7 @@ protect-cleaner/
 ├── bin/                         # 本地构建产物（.gitignore 忽略）
 ├── cli/                         # Windows 命令行接口 pctl（含清理命令）
 ├── core/                        # Rust 核心：pcl 文件索引 + Everything 式查询引擎（零依赖）
+├── shell/                       # PclSearch：Everything 风格 WPF 原生桌面壳（调用 pcl serve）
 ├── installer/                   # Windows 安装版（WinForms 安装器：安装/卸载/静默参数）
 ├── platforms/harmony/           # HarmonyOS 说明（PWA / DevEco 套壳）
 ├── docs/rules/rules.json        # 规则包（在线热更新：厂商关键字 + 平台垃圾目录规则）

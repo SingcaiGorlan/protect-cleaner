@@ -1,0 +1,145 @@
+<Window x:Class="PclShell.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="PclSearch — Prototype: 文件即时搜索 (pcl core)"
+        Height="760" Width="1280" MinHeight="500" MinWidth="900"
+        WindowStartupLocation="CenterScreen"
+        Background="#0F1115" Foreground="#E6EAF2"
+        FontFamily="Segoe UI Variable Text, Segoe UI, Microsoft YaHei UI" FontSize="13"
+        Loaded="OnLoaded" Closing="OnClosing" PreviewKeyDown="OnPreviewKeyDown">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <!-- search bar -->
+        <Border Grid.Row="0" Background="#161A22" BorderBrush="#2A3140" BorderThickness="0,0,0,1" Padding="12,10">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <Border Background="#0D1016" BorderBrush="#2A3140" BorderThickness="1" CornerRadius="8" Padding="10,6">
+                    <Grid>
+                        <TextBox x:Name="SearchBox" Background="Transparent" BorderThickness="0"
+                                 Foreground="#F3F6FA" CaretBrush="#FFC400" FontSize="15"
+                                 TextChanged="OnSearchChanged" VerticalContentAlignment="Center" />
+                        <TextBlock x:Name="Watermark" IsHitTestVisible="False"
+                                   Foreground="#6F7A8C" FontSize="14" VerticalAlignment="Center"
+                                   Text="搜索文件…（Everything 语法：ext:log size:&gt;50MB name:*cache* date:week is:dir !tmp）">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="Visibility" Value="Collapsed" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding Text, ElementName=SearchBox}" Value="">
+                                            <Setter Property="Visibility" Value="Visible" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+                    </Grid>
+                </Border>
+                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button Content="重建索引 (F5)" Click="OnReindex" Margin="10,0,0,0" Padding="12,6"
+                            Background="#1D222C" Foreground="#E6EAF2" BorderBrush="#2A3140" />
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <!-- results -->
+        <DataGrid x:Name="Grid" Grid.Row="1" Margin="10,8,10,6"
+                  AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False"
+                  CanUserSortColumns="True" Sorting="OnSorting"
+                  SelectionMode="Single" SelectionUnit="FullRow" RowHeaderWidth="0"
+                  HeadersVisibility="Column" GridLinesVisibility="None"
+                  Background="#161A22" Foreground="#E6EAF2" BorderBrush="#2A3140" BorderThickness="1"
+                  RowBackground="#161A22" AlternatingRowBackground="#191E27"
+                  VirtualizingPanel.IsVirtualizing="True" EnableRowVirtualization="True"
+                  ScrollViewer.CanContentScroll="True"
+                  MouseDoubleClick="OnGridDoubleClick">
+            <DataGrid.Resources>
+                <Style TargetType="DataGridColumnHeader">
+                    <Setter Property="Background" Value="#1D222C" />
+                    <Setter Property="Foreground" Value="#9AA4B6" />
+                    <Setter Property="FontWeight" Value="SemiBold" />
+                    <Setter Property="Padding" Value="10,7" />
+                    <Setter Property="BorderBrush" Value="#2A3140" />
+                    <Setter Property="BorderThickness" Value="0,0,1,1" />
+                </Style>
+                <Style TargetType="DataGridRow">
+                    <Style.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter Property="Background" Value="#1F2632" />
+                        </Trigger>
+                        <Trigger Property="IsSelected" Value="True">
+                            <Setter Property="Background" Value="#22304A" />
+                        </Trigger>
+                    </Style.Triggers>
+                </Style>
+                <Style TargetType="DataGridCell">
+                    <Setter Property="BorderThickness" Value="0" />
+                    <Setter Property="Padding" Value="10,4" />
+                    <Setter Property="Template">
+                        <Setter.Value>
+                            <ControlTemplate TargetType="DataGridCell">
+                                <Border Background="Transparent" Padding="{TemplateBinding Padding}">
+                                    <ContentPresenter VerticalAlignment="Center" />
+                                </Border>
+                            </ControlTemplate>
+                        </Setter.Value>
+                    </Setter>
+                </Style>
+            </DataGrid.Resources>
+            <DataGrid.ContextMenu>
+                <ContextMenu>
+                    <MenuItem Header="打开" Click="OnOpen" />
+                    <MenuItem Header="打开所在文件夹" Click="OnOpenFolder" />
+                    <Separator />
+                    <MenuItem Header="复制路径" Click="OnCopyPath" />
+                    <MenuItem Header="复制文件名" Click="OnCopyName" />
+                </ContextMenu>
+            </DataGrid.ContextMenu>
+            <DataGrid.Columns>
+                <DataGridTemplateColumn Header="名称" Width="260" SortMemberPath="Name">
+                    <DataGridTemplateColumn.CellTemplate>
+                        <DataTemplate>
+                            <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                        </DataTemplate>
+                    </DataGridTemplateColumn.CellTemplate>
+                </DataGridTemplateColumn>
+                <DataGridTemplateColumn Header="路径" Width="*" SortMemberPath="Path">
+                    <DataGridTemplateColumn.CellTemplate>
+                        <DataTemplate>
+                            <TextBlock Text="{Binding Dir}" Foreground="#9AA4B6" TextTrimming="CharacterEllipsis" />
+                        </DataTemplate>
+                    </DataGridTemplateColumn.CellTemplate>
+                </DataGridTemplateColumn>
+                <DataGridTemplateColumn Header="大小" Width="96" SortMemberPath="Size">
+                    <DataGridTemplateColumn.CellTemplate>
+                        <DataTemplate>
+                            <TextBlock Text="{Binding SizeText}" HorizontalAlignment="Right" />
+                        </DataTemplate>
+                    </DataGridTemplateColumn.CellTemplate>
+                </DataGridTemplateColumn>
+                <DataGridTemplateColumn Header="修改时间" Width="140" SortMemberPath="Mtime">
+                    <DataGridTemplateColumn.CellTemplate>
+                        <DataTemplate>
+                            <TextBlock Text="{Binding TimeText}" Foreground="#9AA4B6" />
+                        </DataTemplate>
+                    </DataGridTemplateColumn.CellTemplate>
+                </DataGridTemplateColumn>
+            </DataGrid.Columns>
+        </DataGrid>
+
+        <!-- status bar -->
+        <Border Grid.Row="2" Background="#161A22" BorderBrush="#2A3140" BorderThickness="0,1,0,0" Padding="12,6">
+            <Grid>
+                <TextBlock x:Name="StatsText" Text="正在连接 pcl 引擎…" Foreground="#9AA4B6" FontSize="12" />
+                <TextBlock x:Name="ElapsedText" HorizontalAlignment="Right" Foreground="#9AA4B6" FontSize="12" />
+            </Grid>
+        </Border>
+    </Grid>
+</Window>
