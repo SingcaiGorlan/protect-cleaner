@@ -66,12 +66,12 @@
 | 平台 | 产物 | 功能范围 |
 | --- | --- | --- |
 | **Windows x64** | `ProtectCleaner-Setup-<ver>-win-x64.exe`（安装版：安装目录选择、快捷方式、卸载信息、静默 `/S /D=路径`）· `ProtectCleaner-<ver>-win-x64.zip`（便携版，解压即用） | **完整功能**：WPF 界面 + Rust 内核驱动 + `pctl.exe` + 联网更新 |
-| **macOS** | `ProtectCleaner-<ver>-macos-universal.dmg` / `.tar.gz`（含 x64 + arm64） | 跨平台 CLI：`pctl info` / `pctl update check|download`（清理功能仅 Windows） |
-| **Linux** | `.deb`（amd64）· `.rpm`（x86_64）· `.AppImage` · `.tar.gz` | 同上（跨平台 CLI） |
-| **Android** | `ProtectCleaner-<ver>-android.apk`（WebView 套壳发布页） | 发布页浏览 / 下载 / PWA（清理功能仅 Windows） |
-| **HarmonyOS** | PWA（浏览器“添加到主屏幕”，见 `platforms/harmony/README.md`）或 DevEco 套壳自打包 HAP | 同上 |
+| **macOS / Linux / Android** | Flutter 应用 `ProtectCleaner-App-<ver>-*.zip/tar.gz/apk`（`app/`，CI 构建） | **本机**风险项检测（macOS launchd / Linux autostart+systemd）+ 垃圾清理（缓存/临时/日志） |
+| **macOS / Linux（过渡）** | `ProtectCleaner-<ver>-macos-universal.dmg/.tar.gz`、`linux .deb/.rpm/.AppImage/.tar.gz` | 跨平台更新 CLI（`pctl update`），逐步由 Flutter 版替代 |
+| **Android** | `ProtectCleaner-<ver>-android.apk`（WebView 发布页，过渡） | 由 Flutter 版 APK 替代；当前可作发布页/下载客户端 |
+| **HarmonyOS** | PWA（“添加到主屏幕”）或 OpenHarmony Flutter / DevEco 套壳 | PWA / 壳应用 |
 
-> 说明：清理依赖 Windows 专有机制（SCM 服务、注册表、内核驱动）。跨平台“可用”方案是 **Flutter 客户端 + Windows Agent（`pctl serve` 局域网 API）**：手机/电脑远程扫描并清理你的 Windows 主机。架构、API 与 Flutter 重构规划见 [`references/multi-platform.md`](references/multi-platform.md)。当前 v1.1.x 的 macOS/Linux 包仍为过渡用的跨平台更新 CLI，Android 为发布页 WebView 壳。
+> 说明：清理/检测类工具需要面对各平台不同的系统机制。**Flutter 版应用（`app/`）在 Windows / macOS / Linux / Android 上本机检测并清理各自的风险项与垃圾文件**；Windows 额外保留原生 WPF + Rust 内核驱动的深度自保护清理（Flutter 版在 Windows 上调用同目录 `pctl.exe` 完成风险项处理）。架构与平台能力见 [`references/multi-platform.md`](references/multi-platform.md)。
 
 ## 快速开始
 
@@ -102,7 +102,6 @@ pctl kill 2796                                    # 结束进程（优先内核�
 pctl driver status | install | uninstall
 pctl update check | download | apply              # 联网更新（check 退出码 10 = 有新版本）
 pctl export "$env:USERPROFILE\Desktop\report.csv" --high
-pctl serve --port 8766 --bind 0.0.0.0 --token <token>   # 局域网远程 Agent（供跨平台客户端连接）
 ```
 
 完整命令、选项与退出码见 [`references/cli.md`](references/cli.md)。
@@ -159,7 +158,8 @@ protect-cleaner/
 ├── installer/                   # Windows 安装版（WinForms 安装器：安装/卸载/静默参数）
 ├── platforms/android/           # Android WebView APK 工程（发布页套壳）
 ├── platforms/harmony/           # HarmonyOS 说明（PWA / DevEco 套壳）
-├── references/multi-platform.md # 多平台架构：Flutter 客户端 + Windows 远程 Agent（pctl serve API）
+├── app/                         # Flutter 应用（一套 Dart 代码：本机风险检测 + 垃圾清理，Win/mac/Linux/Android）
+├── references/multi-platform.md # 多平台架构：Flutter 单代码 + 各平台本机检测/清理机制
 ├── docs/                        # GitHub Pages 发布网页 + demo.gif + update-manifest.json
 ├── driver/                      # Rust 内核驱动（Cargo.toml / ntoskrnl.def / build.ps1 / src/lib.rs）
 ├── ui/                          # C# WPF 界面源码（net10.0-windows）

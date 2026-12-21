@@ -1,0 +1,18 @@
+name: protect_cleaner
+description: "ProtectCleaner — 跨平台终端风险项检测与垃圾清理（Windows / macOS / Linux / Android）"
+publish_to: 'none'
+version: 1.2.0+1
+
+environment:
+  sdk: '>=3.5.0 <4.0.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+
+flutter:
+  uses-material-design: true

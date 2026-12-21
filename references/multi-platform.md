@@ -1,102 +1,74 @@
-# 多平台架构（Flutter 客户端 + Windows 远程代理）
+# 多平台架构（Flutter 单代码 · 本机风险检测 + 垃圾清理）
 
-## 为什么之前“其他平台只能打开发布页”
+## 目标
 
-ProtectCleaner 的清理能力完全建立在 **Windows 专有机制** 上：SCM 服务控制（`OpenSCManager/DeleteService`）、
-注册表（`HKLM\SYSTEM\CurrentControlSet\Services`）、内核驱动（`ProtectCleaner.sys`，WDM + `ObRegisterCallbacks` 对抗）、
-Win32 句柄/进程 API。macOS / Linux / Android / HarmonyOS 上不存在这些对象，因此把现有 WPF 界面直接“打包”到那些平台
-不可能获得可用的清理能力——之前的 dmg/deb/APK 只是发布页/更新客户端。
+**每个平台都在本机检测自己的风险项并清理垃圾**，一套代码覆盖 Windows / macOS / Linux / Android（HarmonyOS 走 OpenHarmony Flutter 分支或 ArkUI 壳）。
+UI 与业务逻辑用 **Flutter（Dart）** 重写；Windows 端保留现有 C# WPF + Rust 内核驱动的“深度自保护清理”作为可选增强。
 
-## 目标架构：一套 Flutter 代码 + Windows 代理
+## 为什么用 Flutter
 
-```
-┌──────────────────────────── 跨平台客户端（Flutter，一套 Dart 代码）────────────────────────────┐
-│  Windows 桌面 · macOS · Linux · Android · HarmonyOS(OpenHarmony Flutter / ArkUI 壳)            │
-│  连接页(地址+Token/二维码) · 主机状态 · 扫描结果(风险分级/搜索) · 清理确认 · 清理日志 · 驱动/更新 │
-└──────────────────────────────────────────┬──────────────────────────────────────────────────────┘
-                                           │ 局域网 HTTP/JSON（X-PC-Token 鉴权）
-┌──────────────────────────────────────────┴──────────────────────────────────────────────────────┐
-│ Windows 主机：ProtectCleaner Agent                                                               │
-│   pctl serve --port 8766 --bind 0.0.0.0 --token <token>                                          │
-│   ├─ 复用现有 C# 核心：Scanner / Cleaner / DriverClient / UpdateService / EventBus                 │
-│   ├─ 内核驱动 ProtectCleaner.sys（可选，内核态终止受保护进程）                                     │
-│   └─ HTTP API: ping/status/scan/clean/stop/driver/update                                         │
-└──────────────────────────────────────────────────────────────────────────────────────────────────┘
-```
-
-- **真正可用**：任意平台的手机/电脑连上局域网内自己的 Windows 主机，即可远程扫描、勾选清理、查看日志、安装驱动、检查更新。
-- **单代码**：Flutter 覆盖 Windows/macOS/Linux/Android；HarmonyOS NEXT 走 OpenHarmony Flutter 分支或 ArkUI WebView/HTTP 壳。
-- **可选增值**：macOS/Linux 客户端后续可加“本机自启动项管理”（launchd daemons/agents、systemd units）——与 Windows 清理互补，
-  不依赖 Windows API，属于另一个模块。
-
-### 为什么 Flutter（对比 Avalonia / MAUI / Compose Multiplatform）
-
-| 方案 | Win/mac/Linux 桌面 | Android | HarmonyOS | 复用现有 C# 核心 | 结论 |
+| 方案 | Win/mac/Linux 桌面 | Android | HarmonyOS | 复用现有 C# | 结论 |
 | --- | --- | --- | --- | --- | --- |
-| **Flutter** | ✅ 官方桌面支持 | ✅ 成熟 | ⚠️ 社区 OpenHarmony 分支 / ArkUI 壳 | ❌ 需 Dart 重写 UI + HTTP 客户端 | **推荐：UI 一致、移动端成熟、唯一有鸿蒙路径** |
-| Avalonia (.NET) | ✅ | ✅ | ❌ | ✅ 直接引用共享 C# 库 | 备选：不想引入 Dart 时选它，放弃鸿蒙 |
-| .NET MAUI | ✅ Win/mac(Catalyst) | ✅ | ❌ | ✅ | Linux 桌面不支持，排除 |
-| Compose Multiplatform | ✅ 桌面 | ✅ | ⚠️ 社区 | ❌ Kotlin 重写 | 可行但移动端生态弱于 Flutter |
+| **Flutter** | ✅ | ✅ 成熟 | ⚠️ 社区 OpenHarmony 分支 / ArkUI 壳 | ❌ Dart 重写 UI | **采用**：唯一同时覆盖 5 端的单代码 UI 方案 |
+| Avalonia (.NET) | ✅ | ✅ | ❌ | ✅ | 备选（放弃鸿蒙） |
+| .NET MAUI | ✅ Win / macOS Catalyst | ✅ | ❌ | ✅ | Linux 桌面不支持 |
+| Compose Multiplatform | ✅ | ✅ | ⚠️ | ❌ | 可行，移动端生态弱于 Flutter |
 
-结论：**用 Flutter 重构客户端 UI；引擎/驱动/清理核心保持 C# + Rust 不动**，通过 `pctl serve` 暴露 API。
-
-## Windows Agent API（`pctl serve`）
-
-启动：`pctl serve [--port 8766] [--bind 0.0.0.0|127.0.0.1] [--token <token>]`
-（`--bind 0.0.0.0` 允许局域网连接；默认随机 8 位 hex token；清理类接口需要管理员权限终端）
-
-鉴权：请求头 `X-PC-Token: <token>`（或查询参数 `?token=<token>`）。除 `/api/v1/ping` 外全部校验；失败返回 401 JSON。
-CORS 已开放（`Access-Control-Allow-Origin: *`），Flutter Web/桌面/移动均可直接调用。
-
-| 方法 | 路径 | 说明 | 返回（JSON） |
-| --- | --- | --- | --- |
-| GET | `/api/v1/ping` | 探活（无需 token） | `{ok,name,version,api}` |
-| GET | `/api/v1/status` | 主机信息、驱动状态、订阅源 | `{ok,machine,user,os,arch,version,driverAvailable,driverVersion,driverText,feed}` |
-| GET | `/api/v1/scan` | 扫描服务/驱动（同 CLI `scan --json`） | `{ok,count,items:[{name,displayName,kind,state,startMode,risk,riskLevel,pid,signer,path,note}]}` |
-| POST | `/api/v1/clean` | 清理：`{"names":["ACE-GAME"]}` 或 `{"high":true}` | `{ok,rebootRequired,results:[{name,rebootRequired,summary}],logs:[...]}` |
-| POST | `/api/v1/stop` | 仅停止并禁用：`{"name":"AliPaladin"}` | `{ok,name,stopped,disabled}` |
-| GET | `/api/v1/driver` | 内核驱动状态 | `{ok,available,version,serviceState,text}` |
-| POST | `/api/v1/driver/install` | 安装并加载驱动 | `{ok,message}` |
-| POST | `/api/v1/driver/uninstall` | 卸载并删除驱动 | `{ok,message}` |
-| GET | `/api/v1/update` | 检查更新（当前订阅源/频道） | `{ok,current,channel,hasUpdate,latest,released,notes,assets:[...]}` |
-
-### 已验证（本地实测）
-
-- `GET /api/v1/ping` → `{"ok":true,"name":"ProtectCleaner","version":"...","api":1}`
-- 无 token 访问 `/api/v1/status` → `401`
-- 带 `X-PC-Token` 访问 `/api/v1/status` → 返回主机名、OS、驱动状态等
-- `GET /api/v1/scan` → `count=26`（与 CLI 一致）
-- 未执行破坏性 clean；接口逻辑与 CLI 共用 `Cleaner.CleanAsync`
-
-## Flutter 客户端规划（下一步）
-
-目录：`app/`（Flutter 工程）
+## Flutter 应用结构（`app/`）
 
 ```
 app/
-├── pubspec.yaml
-└── lib/
-    ├── main.dart              # MaterialApp（暗色/纸白双主题，沿用发布页配色）
-    ├── api/agent_client.dart  # HTTP 客户端（ping/status/scan/clean/...）
-    ├── models/scan_item.dart
-    ├── pages/connect_page.dart    # 输入 IP:端口 + Token（支持局域网扫描发现）
-    ├── pages/host_page.dart       # 状态卡片 + 扫描 + 风险分级列表 + 搜索
-    └── pages/clean_page.dart      # 勾选确认 + 清理日志 + 重启提示
+├── pubspec.yaml                 # 无第三方依赖（仅 flutter SDK），离线可 pub get
+├── lib/
+│   ├── main.dart                # Material 3 双主题（深色 SLATE / 浅色 PAPER + 琥珀强调）
+│   │                            # 首页两个 Tab：风险检测 / 垃圾清理
+│   ├── models.dart              # RiskItem / RiskLevel / JunkGroup / 结果模型
+│   ├── util.dart                # 平台名、字节格式化、已知厂商关键字匹配
+│   ├── junk_scanner.dart        # 跨平台垃圾扫描与清理（按 OS 给出安全目录集合）
+│   └── risk_scanner.dart        # 跨平台风险项检测与处置
+└── test/engine_test.dart        # 单元测试（字节格式化、关键字、扫描/清理临时目录）
 ```
 
-构建矩阵（GitHub Actions，`subosito/flutter-action@v2`）：
-- `flutter build windows`（windows runner）
-- `flutter build macos`（macos runner）
-- `flutter build linux`（ubuntu runner，apt 安装 clang cmake ninja-build libgtk-3-dev）
-- `flutter build apk --release`（android）
-- HarmonyOS：OpenHarmony Flutter SDK 在 DevEco / 本地打包 HAP；或 ArkUI 直接用 HTTP API 壳（`platforms/harmony`）
+### 风险检测（本机）
 
-产物命名：`ProtectCleaner-<ver>-win-x64-flutter.zip` / `-macos.zip` / `-linux-x64.tar.gz` / `-android.apk`，
-与现有 Windows 安装版/便携版并存（旧 WPF 版保留为 Windows 原生选项或逐步替换）。
+| 平台 | 数据来源 | 风险分级 | 处置动作 |
+| --- | --- | --- | --- |
+| **Windows** | 调用同目录 / PATH 的 `pctl.exe scan --json`（服务、内核驱动、已知自保护家族、启动类型、签名者） | 高危/关注/普通（与 WPF 版一致） | 调用 `pctl.exe clean <名> --yes`（停止→杀进程→删服务/注册表→删文件/计划重启删除；需管理员） |
+| **macOS** | `~/Library/LaunchAgents`、`/Library/LaunchAgents`、`/Library/LaunchDaemons`、`StartupItems`（解析 plist `Label`） | 已知厂商关键字=高危；第三方 LaunchDaemon/StartupItem=关注；第三方用户代理=普通；Apple 系统项跳过 | 移入 `~/.protectcleaner/quarantine/` 隔离 + `launchctl bootout`（可恢复） |
+| **Linux** | `~/.config/autostart`、`/etc/xdg/autostart` 的 `.desktop`；`/etc/systemd/system/*.wants` 中已启用的第三方 `.service` | 已知厂商关键字=高危；第三方用户自启=关注；系统级第三方=普通；内置系统单元白名单跳过 | 移入 `~/.protectcleaner/quarantine/` + `systemctl disable --now <unit>` |
+| **Android / HarmonyOS** | 当前版本仅支持垃圾清理；风险项枚举需原生通道（Kotlin/ArkTS MethodChannel，后续迭代） | — | — |
 
-## 现有产物定位（v1.1.x）
+### 垃圾清理（本机，仅当前用户有权限的目录）
 
-- Windows：WPF 界面 + `pctl` + 驱动 + 安装版/便携版（完整本机清理）
-- macOS / Linux：`pctl` 跨平台 CLI（更新检查/下载）；**下一个版本起替换为 Flutter 客户端**
-- Android：WebView 发布页（当前）；**下一个版本起替换为 Flutter 客户端 APK**
-- HarmonyOS：PWA / DevEco 套壳；接入同一套 Flutter/ArkUI 客户端调用 Agent API
+| 平台 | 清理分组 |
+| --- | --- |
+| Windows | TEMP / `%LOCALAPPDATA%\Temp`、Chrome/Edge Cache + Code Cache、CrashDumps、npm/pip/NuGet 缓存、INetCache、Firefox Profiles |
+| macOS | `~/Library/Caches`、`~/Library/Logs`、Xcode DerivedData、TMPDIR |
+| Linux | `~/.cache`（XDG）、`~/.local/share/Trash/files`、npm/cargo/gradle 缓存、临时目录 |
+| Android | 当前应用缓存与临时目录（`Directory.systemTemp`） |
+
+清理实现要点：`dart:io` 递归统计大小与文件数；删除时跳过符号链接、只删除目录内容不删根目录、统计失败（占用/无权限）数量；UI 默认全选并二次确认，展示释放空间/删除文件数/跳过数量。
+
+## 构建与发布（`.github/workflows/flutter-app.yml`）
+
+触发：推 `v*` tag 或手动 `workflow_dispatch`（输入 version / channel）。`subosito/flutter-action@v2`（Flutter 3.27.4），每个 job 先 `flutter analyze` + `flutter test`，再构建并上传 Release 资产：
+
+| Job | 命令 | 产物 |
+| --- | --- | --- |
+| windows | `flutter build windows --release` | `ProtectCleaner-App-<ver>-windows-x64.zip` |
+| linux | apt 装 clang/cmake/ninja/gtk3 → `flutter build linux --release` | `ProtectCleaner-App-<ver>-linux-x64.tar.gz` |
+| macos | `flutter build macos --release` | `ProtectCleaner-App-<ver>-macos.zip` |
+| android | `flutter build apk --release` | `ProtectCleaner-App-<ver>-android.apk` |
+
+HarmonyOS：OpenHarmony Flutter SDK 需 DevEco/本地工具链打包 HAP（见 `platforms/harmony/README.md`）；或直接用发布页 PWA。
+
+## 与现有 Windows 原生版的关系
+
+- **Windows 原生（WPF + Rust 驱动）**：保留完整能力（内核态终止受保护进程、Everything 风格界面、安装版/便携版）。
+- **Flutter 应用（全平台）**：统一的本机风险检测 + 垃圾清理界面；Windows 上检测/清理风险项时调用同目录 `pctl.exe`，其余平台用各自系统机制。
+- 旧版 macOS/Linux 过渡 CLI（`cli-cross`）与 Android WebView 壳可被 Flutter 版逐步替代。
+
+## 本地验证（本机）
+
+- `flutter analyze` / `flutter test` / `flutter build windows`（Windows 桌面侧需 VS C++ 工具链，本机未安装 VS，故本地以 analyze/test 为主；CI 负责四端构建）。
+- `pctl.exe` 的 `scan --json` / `clean <名> --yes --no-color` 输出格式即 Flutter 端解析的接口（见 `references/cli.md`）。
