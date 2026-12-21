@@ -2,15 +2,15 @@
   "schema": 1,
   "channels": {
     "stable": {
-      "version": "1.0.0",
-      "released": "2026-12-21T01:22:39Z",
-      "notes": "ProtectCleaner v1.0.0 首次发布\n- Rust 内核驱动 ProtectCleaner.sys（WDM/no_std，无 WDK、无 VS 构建）\n- Everything 风格 WPF 界面（6 套主题 + 紧凑/舒适密度）\n- 命令行接口 pctl.exe（scan/clean/stop/kill/driver/update/export）\n- 发布-订阅事件总线 + 联网更新（清单源 + SHA-256 校验）",
+      "version": "1.0.1",
+      "released": "2026-12-21T01:24:52Z",
+      "notes": "ProtectCleaner v1.0.1 发布\n- 新增命令行接口 pctl.exe（scan/clean/stop/kill/driver/update/export）\n- 新增发布网页（GitHub Pages，明日方舟风格）与 GitHub Actions 自动发布\n- 默认订阅源指向 Pages 清单；更新源非 JSON 时给出明确提示\n- Everything 风格界面（6 主题）+ Rust 内核驱动",
       "assets": [
         {
           "rid": "win-x64",
-          "file": "ProtectCleaner-1.0.0-win-x64.zip",
-          "url": "https://github.com/SingcaiGorlan/protect-cleaner/releases/download/v1.0.0/ProtectCleaner-1.0.0-win-x64.zip",
-          "sha256": "a85f3c37634528684bff734620fa7690ea9348f1bda717fefe69ecba8f92eab0",
+          "file": "ProtectCleaner-1.0.1-win-x64.zip",
+          "url": "https://github.com/SingcaiGorlan/protect-cleaner/releases/download/v1.0.1/ProtectCleaner-1.0.1-win-x64.zip",
+          "sha256": "febad0b12c4153142af6fb419710916a58f1243c803f24b5aebfce6525039cd7",
           "size": 304798
         }
       ]
