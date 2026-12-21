@@ -134,7 +134,10 @@ public static class DriverClient
             @"\SystemRoot\System32\drivers\" + DriverFileName, out int err);
 
         if (ok)
+        {
+            EventBus.Default.Publish(new DriverStatusChanged(true, StatusText()));
             return (true, "驱动已加载，保护进程可通过内核模式终止。");
+        }
 
         string hint = err switch
         {
@@ -144,6 +147,7 @@ public static class DriverClient
             1060 => "错误 1060：服务创建失败。",
             _ => $"Win32 错误 {err}",
         };
+        EventBus.Default.Publish(new DriverStatusChanged(false, StatusText()));
         return (false, $"驱动加载失败：{hint}（界面仍可在用户态完成清理）");
     }
 
@@ -153,22 +157,34 @@ public static class DriverClient
         bool deleted = Native.DeleteServiceByName(ServiceName, out int err);
         if (!deleted && err != (int)Native.ERROR_SERVICE_DOES_NOT_EXIST)
             if (err != (int)Native.ERROR_SERVICE_MARKED_FOR_DELETE)
+            {
+                EventBus.Default.Publish(new DriverStatusChanged(IsAvailable(out _), StatusText()));
                 return (false, $"删除驱动服务失败：Win32 错误 {err}");
+            }
 
         try
         {
             if (File.Exists(DriverStorePath))
             {
                 File.Delete(DriverStorePath);
+                EventBus.Default.Publish(new DriverStatusChanged(false, StatusText()));
                 return (true, "驱动已卸载并删除。");
             }
         }
         catch
         {
             Native.ScheduleDeleteAtReboot(DriverStorePath);
+            EventBus.Default.Publish(new DriverStatusChanged(false, StatusText()));
             return (true, "驱动服务已删除；文件将在重启后删除。");
         }
+        EventBus.Default.Publish(new DriverStatusChanged(false, StatusText()));
         return (true, "驱动已卸载。");
+    }
+
+    public static void PublishStatus()
+    {
+        bool available = IsAvailable(out _);
+        EventBus.Default.Publish(new DriverStatusChanged(available, StatusText()));
     }
 
     public static string StatusText()

@@ -6,16 +6,23 @@ namespace ProtectCleaner;
 
 public sealed record CleanResult(bool RebootRequired, string Summary);
 
+/// <summary>Cleanup engine. All progress is published on the EventBus (LogMessage / CleanProgress / ItemCleaned).</summary>
 public static class Cleaner
 {
-    public static Task<CleanResult> CleanAsync(ScanItem item, bool useDriver, Action<string> log,
+    public static Task<CleanResult> CleanAsync(ScanItem item, bool useDriver, int index = 1, int total = 1,
         CancellationToken ct = default)
-        => Task.Run(() => Clean(item, useDriver, log, ct), ct);
+        => Task.Run(() => Clean(item, useDriver, index, total, ct), ct);
 
-    private static CleanResult Clean(ScanItem item, bool useDriver, Action<string> log, CancellationToken ct)
+    private static void Log(string message) => EventBus.Default.Publish(new LogMessage(message));
+
+    private static void Progress(int index, int total, string itemName, string message) =>
+        EventBus.Default.Publish(new CleanProgress(index, total, itemName, message));
+
+    private static CleanResult Clean(ScanItem item, bool useDriver, int index, int total, CancellationToken ct)
     {
         bool reboot = false;
-        log($"=== 清理 {item.Name} [{item.KindText}] ===");
+        Log($"=== 清理 {item.Name} [{item.KindText}] ===");
+        Progress(index, total, item.Name, $"正在清理 {item.Name} …");
 
         // ---- 1. stop service + kill related processes (two rounds in case of watchdog respawn) ----
         for (int round = 0; round < 2; round++)
@@ -23,10 +30,10 @@ public static class Cleaner
             ct.ThrowIfCancellationRequested();
 
             bool stopped = Native.StopService(item.Name, 4000);
-            log(stopped ? $"  服务 {item.Name}: 已停止" : $"  服务 {item.Name}: 停止未成功（可能受保护或正在运行内核驱动）");
+            Log(stopped ? $"  服务 {item.Name}: 已停止" : $"  服务 {item.Name}: 停止未成功（可能受保护或正在运行内核驱动）");
 
-            int killed = KillRelatedProcesses(item, useDriver, log, ct);
-            if (killed > 0) log($"  已结束 {killed} 个关联进程");
+            int killed = KillRelatedProcesses(item, useDriver, ct);
+            if (killed > 0) Log($"  已结束 {killed} 个关联进程");
 
             Thread.Sleep(350);
             int state = Native.GetServiceState(item.Name);
@@ -35,22 +42,22 @@ public static class Cleaner
 
         // ---- 2. disable + delete service ----
         if (Native.DisableService(item.Name))
-            log("  已将服务启动类型设为“禁用”");
+            Log("  已将服务启动类型设为“禁用”");
         else
-            log("  设置服务启动类型失败（可能已删除或权限不足）");
+            Log("  设置服务启动类型失败（可能已删除或权限不足）");
 
         if (Native.DeleteServiceByName(item.Name, out int err))
         {
-            log("  服务删除成功 (DeleteService)");
+            Log("  服务删除成功 (DeleteService)");
         }
         else if (err == (int)Native.ERROR_SERVICE_DOES_NOT_EXIST)
         {
-            log("  服务已不存在");
+            Log("  服务已不存在");
         }
         else
         {
-            log($"  DeleteService 返回错误 {err}（错误 1072 = 已标记删除，重启后消失）");
-            TryDeleteServiceRegistryKey(item.Name, log);
+            Log($"  DeleteService 返回错误 {err}（错误 1072 = 已标记删除，重启后消失）");
+            TryDeleteServiceRegistryKey(item.Name);
         }
 
         // ---- 3. files ----
@@ -59,33 +66,33 @@ public static class Cleaner
             var path = item.Path;
             if (File.Exists(path) || Directory.Exists(path))
             {
-                bool removed = TryDeletePath(path, log, out bool scheduledReboot);
+                bool removed = TryDeletePath(path, out bool scheduledReboot);
                 reboot |= scheduledReboot;
                 if (!removed) reboot = true;
             }
             else
             {
-                log($"  文件已不存在: {path}");
+                Log($"  文件已不存在: {path}");
             }
         }
 
         // ---- 4. residual registry key ----
         if (Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Services\" + item.Name) is not null)
-            TryDeleteServiceRegistryKey(item.Name, log);
+            TryDeleteServiceRegistryKey(item.Name);
 
         string summary = reboot
             ? $"{item.Name}: 需要在重启后完成清理（部分文件/驱动已计划在重启时删除）"
             : $"{item.Name}: 清理完成";
-        log("  " + summary);
+        Log("  " + summary);
+        EventBus.Default.Publish(new ItemCleaned(item.Name, reboot));
         return new CleanResult(reboot, summary);
     }
 
-    private static int KillRelatedProcesses(ScanItem item, bool useDriver, Action<string> log, CancellationToken ct)
+    private static int KillRelatedProcesses(ScanItem item, bool useDriver, CancellationToken ct)
     {
         var targets = new Dictionary<int, string>();
         int selfPid = Environment.ProcessId;
 
-        // service PID reported by SCM
         int svcPid = Native.GetServicePid(item.Name);
         if (svcPid > 4 && svcPid != selfPid) targets[svcPid] = item.Name;
 
@@ -119,7 +126,6 @@ public static class Cleaner
                 if (match) targets[p.Id] = p.ProcessName;
             }
             catch { /* ignore */ }
-            finally { }
         }
 
         int killed = 0;
@@ -133,12 +139,12 @@ public static class Cleaner
                 int status = DriverClient.KillProcess((uint)pid);
                 if (status == 0)
                 {
-                    log($"  内核驱动已终止进程 PID {pid} ({name})");
+                    Log($"  内核驱动已终止进程 PID {pid} ({name})");
                     ok = true;
                 }
                 else
                 {
-                    log($"  驱动终止 PID {pid} 失败 (NTSTATUS 0x{status:X8})，尝试用户态终止");
+                    Log($"  驱动终止 PID {pid} 失败 (NTSTATUS 0x{status:X8})，尝试用户态终止");
                 }
             }
 
@@ -149,13 +155,13 @@ public static class Cleaner
                     using var p = Process.GetProcessById(pid);
                     p.Kill(true);
                     p.WaitForExit(2000);
-                    log($"  已终止进程 PID {pid} ({name})");
+                    Log($"  已终止进程 PID {pid} ({name})");
                     ok = true;
                 }
                 catch (ArgumentException) { ok = true; /* already gone */ }
                 catch (Exception ex)
                 {
-                    log($"  无法终止 PID {pid} ({name}): {ex.Message}");
+                    Log($"  无法终止 PID {pid} ({name}): {ex.Message}");
                 }
             }
 
@@ -168,7 +174,7 @@ public static class Cleaner
         return killed;
     }
 
-    private static bool TryDeletePath(string path, Action<string> log, out bool scheduledReboot)
+    private static bool TryDeletePath(string path, out bool scheduledReboot)
     {
         scheduledReboot = false;
         try
@@ -176,43 +182,43 @@ public static class Cleaner
             if (File.Exists(path))
             {
                 File.Delete(path);
-                log($"  已删除文件: {path}");
+                Log($"  已删除文件: {path}");
                 return true;
             }
             if (Directory.Exists(path))
             {
                 Directory.Delete(path, true);
-                log($"  已删除目录: {path}");
+                Log($"  已删除目录: {path}");
                 return true;
             }
             return true;
         }
         catch (Exception ex)
         {
-            log($"  直接删除失败: {ex.Message}，尝试获取所有权...");
+            Log($"  直接删除失败: {ex.Message}，尝试获取所有权...");
         }
 
-        TakeOwnership(path, log);
+        TakeOwnership(path);
 
         try
         {
             if (File.Exists(path))
             {
                 File.Delete(path);
-                log($"  已删除文件: {path}");
+                Log($"  已删除文件: {path}");
                 return true;
             }
             if (Directory.Exists(path))
             {
                 Directory.Delete(path, true);
-                log($"  已删除目录: {path}");
+                Log($"  已删除目录: {path}");
                 return true;
             }
             return true;
         }
         catch (Exception ex)
         {
-            log($"  获取所有权后仍无法删除: {ex.Message}");
+            Log($"  获取所有权后仍无法删除: {ex.Message}");
         }
 
         // Still locked (e.g. loaded kernel driver): schedule deletion at next boot.
@@ -220,12 +226,12 @@ public static class Cleaner
         {
             if (Native.ScheduleDeleteAtReboot(path))
             {
-                log($"  已计划重启后删除: {path}");
+                Log($"  已计划重启后删除: {path}");
                 scheduledReboot = true;
             }
             else
             {
-                log($"  计划重启后删除失败 (Win32 {System.Runtime.InteropServices.Marshal.GetLastWin32Error()})");
+                Log($"  计划重启后删除失败 (Win32 {System.Runtime.InteropServices.Marshal.GetLastWin32Error()})");
             }
             return false;
         }
@@ -243,16 +249,16 @@ public static class Cleaner
             }
             catch (Exception ex)
             {
-                log($"  枚举残留文件失败: {ex.Message}");
+                Log($"  枚举残留文件失败: {ex.Message}");
             }
-            log($"  目录无法立即删除，已计划重启后删除 {scheduled} 项: {path}");
+            Log($"  目录无法立即删除，已计划重启后删除 {scheduled} 项: {path}");
             scheduledReboot = scheduled > 0;
             return false;
         }
         return false;
     }
 
-    private static void TakeOwnership(string path, Action<string> log)
+    private static void TakeOwnership(string path)
     {
         try
         {
@@ -265,11 +271,11 @@ public static class Cleaner
                 ? $"\"{path}\" /grant *S-1-5-32-544:F /T /C /Q"
                 : $"\"{path}\" /grant *S-1-5-32-544:F /C /Q";
             RunTool("icacls.exe", grant);
-            log("  已重置文件所有权/权限 (takeown + icacls)");
+            Log("  已重置文件所有权/权限 (takeown + icacls)");
         }
         catch (Exception ex)
         {
-            log($"  重置所有权失败: {ex.Message}");
+            Log($"  重置所有权失败: {ex.Message}");
         }
     }
 
@@ -289,17 +295,17 @@ public static class Cleaner
         catch { /* best effort */ }
     }
 
-    private static void TryDeleteServiceRegistryKey(string name, Action<string> log)
+    private static void TryDeleteServiceRegistryKey(string name)
     {
         try
         {
             using var hklm = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64);
             hklm.DeleteSubKeyTree(@"SYSTEM\CurrentControlSet\Services\" + name, throwOnMissingSubKey: false);
-            log("  已清理服务注册表项");
+            Log("  已清理服务注册表项");
         }
         catch (Exception ex)
         {
-            log($"  清理服务注册表项失败: {ex.Message}（重启后再试或使用注册表编辑器手动删除）");
+            Log($"  清理服务注册表项失败: {ex.Message}（重启后再试或使用注册表编辑器手动删除）");
         }
     }
 }

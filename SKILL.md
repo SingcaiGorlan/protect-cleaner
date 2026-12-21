@@ -18,7 +18,7 @@ description: 识别并清理 Windows 上无法结束/无法删除的自保护服
 | `scripts/ProtectCleaner.ps1` | 通用命令行清理脚本（自动 UAC 提权，可独立使用） |
 | `scripts/Scan-Similar.ps1` | 扫描系统里同类自保护/非微软签名的服务、驱动与进程 |
 | `driver/` | Rust 驱动源码与 `build.ps1` |
-| `ui/` | C# WPF 界面源码（.NET 10） |
+| `ui/` | C# WPF 界面源码（.NET 10）：Everything 风格 + 6 主题 + EventBus 发布订阅 + 联网更新 |
 | `references/` | 方法论、已知家族清单、IOCTL 协议、本机工具链说明、实际扫描结果 |
 
 ## 何时使用
@@ -40,7 +40,8 @@ description: 识别并清理 Windows 上无法结束/无法删除的自保护服
 2. **确认要清理的目标**（务必先和用户确认；见“安全守则”）。
 
 3. **清理**（二选一）
-   - 图形界面：运行 `bin\ui\ProtectCleaner.exe` → 勾选项目 → “清理所选”。
+   - 图形界面：运行 `bin\ui\ProtectCleaner.exe` → 顶部搜索框即时过滤 → 勾选项目（空格/双击）→ “清理所选”（Delete）。
+     右键菜单可复制服务名/路径/签名者、打开位置、查看详情；主题与密度自动保存。
    - 命令行：`powershell -ExecutionPolicy Bypass -File scripts\ProtectCleaner.ps1 -Service <服务名,...> -Path <目录...> -ProcessName <进程名...>`
    - 顺序（界面与脚本一致）：
      1. 停止服务（`ControlService STOP` / `sc stop`）
@@ -85,5 +86,6 @@ description: 识别并清理 Windows 上无法结束/无法删除的自保护服
 - `references/workflow.md` — 详细方法论与真实案例（AlibabaProtect/AliPaladin）逐步记录
 - `references/known-families.md` — 已知自保护/反作弊家族及本机扫描结论
 - `references/driver-ioctl.md` — 驱动 IOCTL 协议、安全检查、构建与签名说明
+- `references/ui-and-updates.md` — 界面风格/主题、快捷键、EventBus 事件、联网更新（清单订阅/发布）协议
 - `references/build-env.md` — 本机无 VS 工具链（Rust GNU + mingw + dotnet）与重建命令
 - `references/system-scan-result.txt` — 本机最近一次系统扫描原始报告

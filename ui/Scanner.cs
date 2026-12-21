@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.IO;
 using System.Security.Cryptography.X509Certificates;
 using Microsoft.Win32;
@@ -29,8 +30,10 @@ public static class Scanner
         [0] = "引导", [1] = "系统", [2] = "自动", [3] = "手动", [4] = "禁用",
     };
 
-    public static List<ScanItem> Scan(Action<string>? log = null)
+    public static List<ScanItem> Scan()
     {
+        var sw = Stopwatch.StartNew();
+        EventBus.Default.Publish(new ScanStarted());
         var items = new List<ScanItem>();
         using var servicesKey = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Services");
         if (servicesKey is null) return items;
@@ -129,13 +132,14 @@ public static class Scanner
             });
         }
 
-        // known family names that appear in services but were skipped above (e.g. orphan registry)
-        log?.Invoke($"扫描完成：共 {items.Count} 项候选组件（高危 {items.Count(i => i.Risk == RiskLevel.High)}）。");
-        return items
+        var ordered = items
             .OrderByDescending(i => i.Risk)
             .ThenByDescending(i => i.State == "运行中")
             .ThenBy(i => i.Name, StringComparer.OrdinalIgnoreCase)
             .ToList();
+        sw.Stop();
+        EventBus.Default.Publish(new ScanCompleted(ordered, sw.ElapsedMilliseconds));
+        return ordered;
     }
 
     private static string? MatchFamily(string name, string display, string path)

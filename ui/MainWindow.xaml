@@ -1,76 +1,135 @@
 <Window x:Class="ProtectCleaner.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        xmlns:local="clr-namespace:ProtectCleaner"
-        Title="ProtectCleaner" Height="780" Width="1220" MinHeight="620" MinWidth="1000"
+        Title="ProtectCleaner" Height="820" Width="1320" MinHeight="600" MinWidth="1060"
         WindowStartupLocation="CenterScreen"
-        Background="{StaticResource BgBrush}"
+        Background="{DynamicResource BgBrush}"
+        Foreground="{DynamicResource TextBrush}"
         FontFamily="{StaticResource UiFont}"
-        Loaded="OnLoaded">
-    <Grid Margin="18,14,18,14">
+        FontSize="13"
+        UseLayoutRounding="True"
+        TextOptions.TextFormattingMode="Display"
+        Loaded="OnLoaded"
+        Closing="OnClosing"
+        PreviewKeyDown="OnPreviewKeyDown">
+    <Grid>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <!-- Header -->
-        <Grid Grid.Row="0" Margin="0,0,0,12">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="Auto" />
-            </Grid.ColumnDefinitions>
-            <StackPanel>
-                <TextBlock Text="ProtectCleaner" FontSize="24" FontWeight="Bold" />
-                <TextBlock Text="顽固服务 / 自保护进程清理工具 · 查找并清除常驻自启动组件"
-                           Foreground="{StaticResource MutedBrush}" Margin="0,3,0,0" />
-            </StackPanel>
-            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                <Border Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}"
-                        BorderThickness="1" CornerRadius="14" Padding="12,6" Margin="0,0,10,0" VerticalAlignment="Center">
-                    <StackPanel Orientation="Horizontal">
-                        <Ellipse x:Name="DriverDot" Width="9" Height="9" Fill="{StaticResource MutedBrush}"
-                                 VerticalAlignment="Center" Margin="0,0,7,0" />
-                        <TextBlock x:Name="DriverStatusText" Text="驱动未加载（用户态模式）" FontSize="12.5" />
-                    </StackPanel>
-                </Border>
-                <Button Content="安装并加载驱动" Click="OnInstallDriver" Margin="0,0,8,0" />
-                <Button Content="卸载驱动" Click="OnUninstallDriver" />
-            </StackPanel>
+        <!-- ===================== Toolbar (row 0) ===================== -->
+        <Border Grid.Row="0" Background="{DynamicResource SurfaceBrush}"
+                BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1" Padding="10,7">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBlock Text="ProtectCleaner" FontSize="15" FontWeight="Bold" VerticalAlignment="Center" />
+                    <TextBlock x:Name="VersionText" Text="v1.0.0" Foreground="{DynamicResource MutedBrush}"
+                               FontSize="11" VerticalAlignment="Bottom" Margin="4,0,12,2" />
+
+                    <ComboBox x:Name="ThemeCombo" Width="176" ToolTip="界面风格（实时生效，自动保存）"
+                              SelectionChanged="OnThemeChanged" Margin="0,0,8,0" />
+                    <CheckBox x:Name="CompactCheck" Content="紧凑" VerticalAlignment="Center"
+                              Click="OnDensityChanged" ToolTip="紧凑 / 舒适 行密度" Margin="0,0,10,0" />
+                    <CheckBox x:Name="DetailsCheck" Content="详情" VerticalAlignment="Center" Margin="0,0,8,0" />
+                    <CheckBox x:Name="LogCheck" Content="日志" VerticalAlignment="Center" />
+                </StackPanel>
+
+                <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                    <Button x:Name="ScanButton" Content="扫描 (F5)" Click="OnScan" Margin="0,0,6,0" />
+                    <Button x:Name="CleanButton" Content="清理所选 (Del)" Style="{StaticResource AccentButton}"
+                            Click="OnCleanSelected" Margin="0,0,6,0" />
+                    <Button x:Name="SelectHighButton" Content="选中高危" Click="OnSelectHigh" Margin="0,0,6,0" />
+                    <Button x:Name="SelectAllButton" Content="全选" Click="OnSelectAll" Margin="0,0,6,0" />
+                    <Button x:Name="InvertButton" Content="反选" Click="OnInvertSelection" Margin="0,0,6,0" />
+                    <Button x:Name="ExportButton" Content="导出 CSV (Ctrl+E)" Click="OnExportCsv" Margin="0,0,6,0" />
+                    <Button x:Name="UpdateButton" Content="检查更新" Click="OnOpenUpdate"
+                            ToolTip="联网更新：订阅源 + 频道（发布-订阅式清单）" />
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <!-- ===================== Search / filter bar (row 1) ===================== -->
+        <Grid Grid.Row="1" Margin="10,8,10,0">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+            <Grid Grid.Row="0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <Grid Margin="0,0,10,0">
+                    <TextBox x:Name="SearchBox" TextChanged="OnSearchChanged" MinHeight="30"
+                             Padding="28,6,8,6" VerticalContentAlignment="Center" />
+                    <TextBlock Text="⌕" FontSize="15" Foreground="{DynamicResource MutedBrush}"
+                               VerticalAlignment="Center" Margin="10,0,0,1" IsHitTestVisible="False" />
+                    <TextBlock x:Name="SearchWatermark" Text="搜索 名称 / 显示名 / 路径 / 签名者 / 备注 …（Ctrl+F，Esc 清空）"
+                               Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center"
+                               Margin="30,0,0,1" IsHitTestVisible="False" FontSize="12.5">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="Visibility" Value="Collapsed" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding Text, ElementName=SearchBox}" Value="">
+                                        <Setter Property="Visibility" Value="Visible" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
+                </Grid>
+                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                    <CheckBox x:Name="OnlyHighCheck" Content="仅高危" Margin="0,0,8,0"
+                              Checked="OnFilterChanged" Unchecked="OnFilterChanged" />
+                    <CheckBox x:Name="OnlyRunningCheck" Content="仅运行中" Margin="0,0,8,0"
+                              Checked="OnFilterChanged" Unchecked="OnFilterChanged" />
+                    <CheckBox x:Name="HideLowCheck" Content="隐藏普通"
+                              Checked="OnFilterChanged" Unchecked="OnFilterChanged" />
+                </StackPanel>
+            </Grid>
+            <ProgressBar x:Name="Progress" Grid.Row="1" IsIndeterminate="True" Visibility="Collapsed"
+                         Margin="0,6,0,0" />
         </Grid>
 
-        <!-- Toolbar -->
-        <Grid Grid.Row="1" Margin="0,0,0,12">
+        <!-- ===================== Main: list + details (row 2) ===================== -->
+        <Grid Grid.Row="2" Margin="10,8,10,8">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
-            <StackPanel Orientation="Horizontal">
-                <Button x:Name="ScanButton" Content="重新扫描" Click="OnScan" Margin="0,0,8,0" />
-                <Button x:Name="CleanButton" Content="清理所选" Style="{StaticResource AccentButton}"
-                        Click="OnCleanSelected" Margin="0,0,8,0" />
-                <Button x:Name="CleanHighButton" Content="选中全部高危" Style="{StaticResource DangerButton}"
-                        Click="OnSelectHigh" Margin="0,0,14,0" />
-                <CheckBox x:Name="HideLowCheck" Content="隐藏普通项" VerticalAlignment="Center"
-                          Checked="OnFilterChanged" Unchecked="OnFilterChanged" />
-            </StackPanel>
-            <TextBlock x:Name="SummaryText" Grid.Column="2" Text="准备就绪" Foreground="{StaticResource MutedBrush}"
-                       VerticalAlignment="Center" />
-        </Grid>
 
-        <!-- Content -->
-        <Grid Grid.Row="2">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="340" />
-            </Grid.ColumnDefinitions>
-
-            <DataGrid x:Name="ItemsGrid" SelectionChanged="OnSelectionChanged" Margin="0,0,12,0"
-                      ScrollViewer.VerticalScrollBarVisibility="Auto" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+            <DataGrid x:Name="ItemsGrid" SelectionChanged="OnSelectionChanged"
+                      MouseDoubleClick="OnGridDoubleClick"
+                      ScrollViewer.VerticalScrollBarVisibility="Auto"
+                      ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                <DataGrid.ContextMenu>
+                    <ContextMenu>
+                        <MenuItem Header="清理此项" Click="OnCleanSingle" />
+                        <MenuItem Header="清理所选" Click="OnCleanSelected" />
+                        <Separator />
+                        <MenuItem Header="停止并禁用服务" Click="OnStopDisableSingle" />
+                        <MenuItem Header="打开文件所在位置" Click="OnOpenLocation" />
+                        <Separator />
+                        <MenuItem Header="复制服务名" Click="OnCopyName" />
+                        <MenuItem Header="复制路径" Click="OnCopyPath" />
+                        <MenuItem Header="复制签名者" Click="OnCopySigner" />
+                        <Separator />
+                        <MenuItem Header="查看详情" Click="OnShowDetailsForSelection" />
+                    </ContextMenu>
+                </DataGrid.ContextMenu>
                 <DataGrid.Columns>
-                    <DataGridTemplateColumn Header="" Width="40">
+                    <DataGridTemplateColumn Header="" Width="34" CanUserSort="False">
                         <DataGridTemplateColumn.CellTemplate>
                             <DataTemplate>
                                 <CheckBox IsChecked="{Binding Selected, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
@@ -78,20 +137,21 @@
                             </DataTemplate>
                         </DataGridTemplateColumn.CellTemplate>
                     </DataGridTemplateColumn>
-                    <DataGridTextColumn Header="名称" Binding="{Binding DisplayTitle}" Width="230" />
-                    <DataGridTextColumn Header="类型" Binding="{Binding KindText}" Width="52" />
-                    <DataGridTemplateColumn Header="状态" Width="70">
+                    <DataGridTextColumn Header="名称" Binding="{Binding Name}" SortMemberPath="Name" Width="190" />
+                    <DataGridTextColumn Header="显示名称" Binding="{Binding DisplayName}" SortMemberPath="DisplayName" Width="170" />
+                    <DataGridTextColumn Header="类型" Binding="{Binding KindText}" SortMemberPath="Kind" Width="46" />
+                    <DataGridTemplateColumn Header="状态" SortMemberPath="State" Width="66">
                         <DataGridTemplateColumn.CellTemplate>
                             <DataTemplate>
                                 <TextBlock Text="{Binding State}">
                                     <TextBlock.Style>
-                                        <Style TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+                                        <Style TargetType="TextBlock">
                                             <Style.Triggers>
                                                 <DataTrigger Binding="{Binding State}" Value="运行中">
-                                                    <Setter Property="Foreground" Value="{StaticResource OkBrush}" />
+                                                    <Setter Property="Foreground" Value="{DynamicResource OkBrush}" />
                                                 </DataTrigger>
                                                 <DataTrigger Binding="{Binding State}" Value="已停止">
-                                                    <Setter Property="Foreground" Value="{StaticResource MutedBrush}" />
+                                                    <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
                                                 </DataTrigger>
                                             </Style.Triggers>
                                         </Style>
@@ -100,20 +160,20 @@
                             </DataTemplate>
                         </DataGridTemplateColumn.CellTemplate>
                     </DataGridTemplateColumn>
-                    <DataGridTextColumn Header="启动" Binding="{Binding StartText}" Width="52" />
-                    <DataGridTemplateColumn Header="风险" Width="58">
+                    <DataGridTextColumn Header="启动" Binding="{Binding StartText}" SortMemberPath="StartMode" Width="46" />
+                    <DataGridTemplateColumn Header="风险" SortMemberPath="Risk" Width="46">
                         <DataGridTemplateColumn.CellTemplate>
                             <DataTemplate>
                                 <TextBlock Text="{Binding RiskText}" FontWeight="SemiBold">
                                     <TextBlock.Style>
-                                        <Style TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
-                                            <Setter Property="Foreground" Value="{StaticResource MutedBrush}" />
+                                        <Style TargetType="TextBlock">
+                                            <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
                                             <Style.Triggers>
                                                 <DataTrigger Binding="{Binding Risk}" Value="High">
-                                                    <Setter Property="Foreground" Value="{StaticResource DangerBrush}" />
+                                                    <Setter Property="Foreground" Value="{DynamicResource DangerBrush}" />
                                                 </DataTrigger>
                                                 <DataTrigger Binding="{Binding Risk}" Value="Medium">
-                                                    <Setter Property="Foreground" Value="{StaticResource WarnBrush}" />
+                                                    <Setter Property="Foreground" Value="{DynamicResource WarnBrush}" />
                                                 </DataTrigger>
                                             </Style.Triggers>
                                         </Style>
@@ -122,39 +182,42 @@
                             </DataTemplate>
                         </DataGridTemplateColumn.CellTemplate>
                     </DataGridTemplateColumn>
-                    <DataGridTextColumn Header="签名者" Binding="{Binding Signer}" Width="150" />
-                    <DataGridTextColumn Header="路径" Binding="{Binding Path}" Width="*" />
+                    <DataGridTextColumn Header="PID" Binding="{Binding Pid}" SortMemberPath="Pid" Width="52" />
+                    <DataGridTextColumn Header="签名者" Binding="{Binding Signer}" SortMemberPath="Signer" Width="170" />
+                    <DataGridTextColumn Header="路径" Binding="{Binding Path}" SortMemberPath="Path" Width="*" />
                 </DataGrid.Columns>
             </DataGrid>
 
             <!-- Details panel -->
-            <Border Grid.Column="1" Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}"
-                    BorderThickness="1" CornerRadius="10" Padding="16">
+            <Border Grid.Column="1" Width="330" Margin="10,0,0,0"
+                    Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource BorderBrush}"
+                    BorderThickness="1" CornerRadius="8" Padding="14"
+                    Visibility="{Binding IsChecked, ElementName=DetailsCheck, Converter={StaticResource BoolToVis}}">
                 <ScrollViewer VerticalScrollBarVisibility="Auto">
                     <StackPanel>
-                        <TextBlock Text="组件详情" Foreground="{StaticResource MutedBrush}" FontSize="12" />
-                        <TextBlock x:Name="DetailName" Text="未选择项目" FontSize="16" FontWeight="SemiBold"
-                                   TextWrapping="Wrap" Margin="0,6,0,10" />
+                        <TextBlock Text="组件详情" Foreground="{DynamicResource MutedBrush}" FontSize="11.5" />
+                        <TextBlock x:Name="DetailName" Text="未选择项目" FontSize="15" FontWeight="SemiBold"
+                                   TextWrapping="Wrap" Margin="0,4,0,10" />
 
-                        <TextBlock Text="服务名 / 显示名称" Foreground="{StaticResource MutedBrush}" FontSize="11.5" />
-                        <TextBlock x:Name="DetailIdentity" Text="-" TextWrapping="Wrap" Margin="0,2,0,10" />
+                        <TextBlock Text="服务名 / 显示名称" Foreground="{DynamicResource MutedBrush}" FontSize="11" />
+                        <TextBlock x:Name="DetailIdentity" Text="-" TextWrapping="Wrap" Margin="0,2,0,8" />
 
-                        <TextBlock Text="状态 / 启动类型 / PID" Foreground="{StaticResource MutedBrush}" FontSize="11.5" />
-                        <TextBlock x:Name="DetailState" Text="-" TextWrapping="Wrap" Margin="0,2,0,10" />
+                        <TextBlock Text="状态 / 启动 / PID" Foreground="{DynamicResource MutedBrush}" FontSize="11" />
+                        <TextBlock x:Name="DetailState" Text="-" TextWrapping="Wrap" Margin="0,2,0,8" />
 
-                        <TextBlock Text="签名者" Foreground="{StaticResource MutedBrush}" FontSize="11.5" />
-                        <TextBlock x:Name="DetailSigner" Text="-" TextWrapping="Wrap" Margin="0,2,0,10" />
+                        <TextBlock Text="签名者" Foreground="{DynamicResource MutedBrush}" FontSize="11" />
+                        <TextBlock x:Name="DetailSigner" Text="-" TextWrapping="Wrap" Margin="0,2,0,8" />
 
-                        <TextBlock Text="文件路径" Foreground="{StaticResource MutedBrush}" FontSize="11.5" />
-                        <TextBlock x:Name="DetailPath" Text="-" TextWrapping="Wrap" Margin="0,2,0,10" />
+                        <TextBlock Text="文件路径" Foreground="{DynamicResource MutedBrush}" FontSize="11" />
+                        <TextBlock x:Name="DetailPath" Text="-" TextWrapping="Wrap" Margin="0,2,0,8" />
 
-                        <TextBlock Text="风险说明" Foreground="{StaticResource MutedBrush}" FontSize="11.5" />
-                        <TextBlock x:Name="DetailNote" Text="-" TextWrapping="Wrap" Margin="0,2,0,14" />
+                        <TextBlock Text="风险说明" Foreground="{DynamicResource MutedBrush}" FontSize="11" />
+                        <TextBlock x:Name="DetailNote" Text="-" TextWrapping="Wrap" Margin="0,2,0,12" />
 
                         <Button x:Name="DetailCleanButton" Content="清理此项" Style="{StaticResource DangerButton}"
-                                Click="OnCleanSingle" Margin="0,0,0,8" IsEnabled="False" />
+                                Click="OnCleanSingle" Margin="0,0,0,6" IsEnabled="False" />
                         <Button x:Name="DetailStopButton" Content="停止并禁用服务" Click="OnStopDisableSingle"
-                                Margin="0,0,0,8" IsEnabled="False" />
+                                Margin="0,0,0,6" IsEnabled="False" />
                         <Button x:Name="DetailOpenButton" Content="打开所在目录" Click="OnOpenLocation"
                                 IsEnabled="False" />
                     </StackPanel>
@@ -162,15 +225,54 @@
             </Border>
         </Grid>
 
-        <!-- Log -->
-        <Expander Grid.Row="3" Header="运行日志" Margin="0,12,0,0" IsExpanded="True"
-                  Foreground="{StaticResource MutedBrush}">
-            <TextBox x:Name="LogBox" Height="140" IsReadOnly="True" AcceptsReturn="True"
-                     VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"
-                     Background="{StaticResource SurfaceBrush}" Foreground="{StaticResource TextBrush}"
-                     BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" Padding="8"
-                     FontFamily="Cascadia Mono, Consolas, Microsoft YaHei UI" FontSize="12"
-                     TextWrapping="NoWrap" />
-        </Expander>
+        <!-- ===================== Log (row 3) ===================== -->
+        <Border Grid.Row="3" Margin="10,0,10,8" Background="{DynamicResource SurfaceBrush}"
+                BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="8" Padding="10,6"
+                Visibility="{Binding IsChecked, ElementName=LogCheck, Converter={StaticResource BoolToVis}}">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+                <Grid Grid.Row="0" Margin="0,0,0,4">
+                    <TextBlock Text="运行日志" Foreground="{DynamicResource MutedBrush}" FontSize="11.5"
+                               VerticalAlignment="Center" />
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                        <Button Content="复制" Style="{StaticResource SmallButton}" Click="OnCopyLog" Margin="0,0,4,0" />
+                        <Button Content="清空" Style="{StaticResource SmallButton}" Click="OnClearLog" />
+                    </StackPanel>
+                </Grid>
+                <TextBox x:Name="LogBox" Grid.Row="1" Height="112" IsReadOnly="True" AcceptsReturn="True"
+                         VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"
+                         FontFamily="{StaticResource MonoFont}" FontSize="11.5"
+                         Background="{DynamicResource InputBgBrush}" BorderThickness="0" Padding="4" TextWrapping="NoWrap" />
+            </Grid>
+        </Border>
+
+        <!-- ===================== Status bar (row 4) ===================== -->
+        <Border Grid.Row="4" Background="{DynamicResource SurfaceBrush}"
+                BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,1,0,0" Padding="12,5">
+            <Grid>
+                <TextBlock x:Name="SummaryText" VerticalAlignment="Center" Foreground="{DynamicResource MutedBrush}"
+                           FontSize="12" Text="准备就绪" />
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                    <TextBlock x:Name="ElapsedText" Foreground="{DynamicResource MutedBrush}" FontSize="11.5"
+                               VerticalAlignment="Center" Margin="0,0,12,0" />
+                    <TextBlock x:Name="UpdateStatusText" Foreground="{DynamicResource MutedBrush}" FontSize="11.5"
+                               VerticalAlignment="Center" Margin="0,0,12,0" />
+                    <Border Background="{DynamicResource PillBgBrush}" BorderBrush="{DynamicResource BorderBrush}"
+                            BorderThickness="1" CornerRadius="10" Padding="8,2" VerticalAlignment="Center"
+                            Margin="0,0,10,0">
+                        <StackPanel Orientation="Horizontal">
+                            <Ellipse x:Name="DriverDot" Width="7" Height="7" Fill="{DynamicResource MutedBrush}"
+                                     VerticalAlignment="Center" Margin="0,0,6,0" />
+                            <TextBlock x:Name="DriverStatusText" Text="驱动未加载（用户态模式）" FontSize="11.5" />
+                        </StackPanel>
+                    </Border>
+                    <Button Content="安装驱动" Style="{StaticResource SmallButton}" Click="OnInstallDriver" Margin="0,0,4,0" />
+                    <Button Content="卸载驱动" Style="{StaticResource SmallButton}" Click="OnUninstallDriver" />
+                </StackPanel>
+            </Grid>
+        </Border>
     </Grid>
 </Window>

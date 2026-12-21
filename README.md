@@ -4,7 +4,7 @@
 同时也是一个可复用的 **Agent Skill**（`SKILL.md`）。
 
 - **Rust 内核驱动**（`driver/`, no_std / WDM x64）— 内核态枚举与结束受保护进程；无 WDK、无 Visual Studio 构建
-- **C# WPF 界面**（`ui/`, .NET 10）— 暗色现代界面：扫描候选组件、风险分级、一键清理、详情与日志
+- **C# WPF 界面**（`ui/`, .NET 10）— Everything 风格：即时搜索过滤、密集可排序列表、键盘快捷键、右键菜单、状态栏统计；6 套可切换主题 + 紧凑/舒适密度；发布-订阅事件总线；联网更新（订阅清单源 + 频道）
 - **PowerShell 脚本**（`scripts/`）— 命令行清理（自动 UAC 提权）与同类组件扫描
 - **Skill 文档**（`SKILL.md` + `references/`）— 方法论、已知家族、IOCTL 协议、构建环境
 
@@ -22,9 +22,14 @@ powershell -ExecutionPolicy Bypass -File scripts\ProtectCleaner.ps1 `
 powershell -ExecutionPolicy Bypass -File scripts\Scan-Similar.ps1
 ```
 
-界面操作：右上角显示内核驱动状态（“安装并加载驱动”为可选项）→ “重新扫描” → 勾选项目 →
-“清理所选”。内核驱动仍在内核中加载时，`.sys` 文件会被计划为**重启后删除**，重启后再次打
-开界面确认。
+界面操作：顶部搜索框实时过滤（Ctrl+F）→ 勾选项目（空格切换勾选 / 双击行）→ “清理所选”（Delete）。
+右上角主题下拉可切换 6 套风格（Everything 经典 / Fluent Dark / Nord / Solarized / 紫 / OLED 黑），
+“紧凑”切换行密度。状态栏右侧显示驱动状态与“安装驱动/卸载驱动”；“检查更新”打开联网更新窗口。
+
+联网更新（发布-订阅）：在更新窗口填写清单订阅源地址（如 `https://host/protect-cleaner/update-manifest.json`）
+与频道（stable/beta），发布者运行 `scripts/Publish-Update.ps1` 生成 zip 与清单并上传即可。
+
+内核驱动仍在内核中加载时，`.sys` 文件会被计划为**重启后删除**，重启后再次打开界面确认。
 
 ## 目录结构
 
@@ -35,6 +40,8 @@ protect-cleaner/
 ├── bin/
 │   ├── ProtectCleaner.sys       # 已编译驱动（Rust）
 │   └── ui/ProtectCleaner.exe    # 已发布 WPF 界面 + 同目录 ProtectCleaner.sys
+├── scripts/Publish-Update.ps1   # 更新发布端：打包 + SHA-256 + 生成 update-manifest.json
+├── references/ui-and-updates.md # 界面/主题/快捷键/EventBus/联网更新协议
 ├── driver/
 │   ├── Cargo.toml
 │   ├── ntoskrnl.def             # 内核导入表定义（无 WDK 时生成 ntoskrnl.a）

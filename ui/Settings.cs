@@ -12,6 +12,11 @@ public sealed class AppSettings
     public bool ShowLog { get; set; } = true;
     public double Width { get; set; } = 1320;
     public double Height { get; set; } = 820;
+
+    // online update (subscribe to a manifest feed + channel)
+    public string UpdateFeedUrl { get; set; } = "";
+    public string UpdateChannel { get; set; } = "stable";
+    public bool AutoCheckUpdates { get; set; } = true;
 }
 
 public static class SettingsStore
