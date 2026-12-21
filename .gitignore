@@ -1,5 +1,7 @@
 # build outputs
 /bin/
+/cli/bin/
+/cli/obj/
 /ui/bin/
 /ui/obj/
 /driver/target/
