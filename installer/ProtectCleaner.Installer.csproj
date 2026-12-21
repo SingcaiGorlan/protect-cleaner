@@ -10,7 +10,7 @@
     <RootNamespace>ProtectCleaner.Installer</RootNamespace>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>..\assets\icon.ico</ApplicationIcon>
-    <Version>1.0.0</Version>
+    <Version>1.2.0</Version>
     <Product>ProtectCleaner Setup</Product>
     <Company>SingcaiGorlan</Company>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>

@@ -22,6 +22,7 @@
 | `pctl driver <status\|install\|uninstall> [--json]` | 内核驱动状态/安装并加载/卸载 |
 | `pctl update <check\|download\|apply> [--feed <url>] [--channel stable\|beta] [--json]` | 联网更新：检查 / 下载并校验（SHA-256）/ 应用（启动替换脚本并退出） |
 | `pctl export <文件.csv> [--high] [--running] [--filter <词>]` | 导出扫描结果（UTF-8 BOM CSV） |
+| `pctl serve [--port 8766] [--bind 0.0.0.0] [--token <token>]` | 启动局域网 HTTP JSON Agent（供 Flutter 跨平台客户端远程扫描/清理），接口见 `references/multi-platform.md` |
 | `pctl --version` / `pctl --help` | 版本 / 帮助 |
 
 ## 示例

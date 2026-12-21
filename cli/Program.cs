@@ -65,6 +65,7 @@ internal static class Program
                 case "driver": return CmdDriver(parsed);
                 case "update": return await CmdUpdate(parsed);
                 case "export": return CmdExport(parsed);
+                case "serve": return await CmdServe(parsed);
                 default:
                     Err($"未知命令: {cmd}");
                     PrintHelp();
@@ -507,6 +508,27 @@ internal static class Program
         return value;
     }
 
+    private static async Task<int> CmdServe(ParsedArgs a)
+    {
+        int port = 8766;
+        var portText = a.Get("--port");
+        if (!string.IsNullOrWhiteSpace(portText) && (!int.TryParse(portText, out port) || port < 1 || port > 65535))
+        {
+            Err("无效端口: " + portText);
+            return 2;
+        }
+        var bind = a.Get("--bind") ?? "0.0.0.0";
+        var token = a.Get("--token");
+        if (string.IsNullOrWhiteSpace(token))
+        {
+            var bytes = System.Security.Cryptography.RandomNumberGenerator.GetBytes(4);
+            token = Convert.ToHexString(bytes).ToLowerInvariant();
+        }
+        var server = new AgentServer(port, bind, token);
+        await server.RunAsync();
+        return 0;
+    }
+
     // ------------------------------------------------------------------ help
 
     private static void PrintHelp()
@@ -522,6 +544,7 @@ internal static class Program
   pctl driver <status|install|uninstall> [--json]
   pctl update <check|download|apply> [--feed <url>] [--channel stable|beta] [--json]
   pctl export <文件.csv> [--high] [--running] [--filter <关键词>]
+  pctl serve [--port 8766] [--bind 0.0.0.0|127.0.0.1] [--token <token>]   # 局域网远程 API（供跨平台客户端连接）
   pctl --version | --help
 
 全局选项:
@@ -571,7 +594,7 @@ internal static class Program
 
         private static readonly HashSet<string> ValueOptions = new(StringComparer.Ordinal)
         {
-            "--filter", "--path", "--feed", "--channel",
+            "--filter", "--path", "--feed", "--channel", "--port", "--bind", "--token",
         };
 
         public static ParsedArgs Parse(string[] args)

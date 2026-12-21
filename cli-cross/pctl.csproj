@@ -6,7 +6,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>pctl</AssemblyName>
     <RootNamespace>ProtectCleaner.CrossCli</RootNamespace>
-    <Version>1.0.0</Version>
+    <Version>1.2.0</Version>
     <InvariantGlobalization>true</InvariantGlobalization>
     <Product>ProtectCleaner CLI (cross-platform)</Product>
     <Description>ProtectCleaner 跨平台 CLI：联网更新检查/下载与版本信息（清理功能仅 Windows）</Description>

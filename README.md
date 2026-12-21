@@ -71,7 +71,7 @@
 | **Android** | `ProtectCleaner-<ver>-android.apk`（WebView 套壳发布页） | 发布页浏览 / 下载 / PWA（清理功能仅 Windows） |
 | **HarmonyOS** | PWA（浏览器“添加到主屏幕”，见 `platforms/harmony/README.md`）或 DevEco 套壳自打包 HAP | 同上 |
 
-> 说明：清理依赖 Windows 专有机制（SCM 服务、注册表、内核驱动），因此 macOS / Linux / Android / HarmonyOS 发行版只提供发布页客户端与跨平台更新 CLI，不包含清理能力。
+> 说明：清理依赖 Windows 专有机制（SCM 服务、注册表、内核驱动）。跨平台“可用”方案是 **Flutter 客户端 + Windows Agent（`pctl serve` 局域网 API）**：手机/电脑远程扫描并清理你的 Windows 主机。架构、API 与 Flutter 重构规划见 [`references/multi-platform.md`](references/multi-platform.md)。当前 v1.1.x 的 macOS/Linux 包仍为过渡用的跨平台更新 CLI，Android 为发布页 WebView 壳。
 
 ## 快速开始
 
@@ -102,6 +102,7 @@ pctl kill 2796                                    # 结束进程（优先内核�
 pctl driver status | install | uninstall
 pctl update check | download | apply              # 联网更新（check 退出码 10 = 有新版本）
 pctl export "$env:USERPROFILE\Desktop\report.csv" --high
+pctl serve --port 8766 --bind 0.0.0.0 --token <token>   # 局域网远程 Agent（供跨平台客户端连接）
 ```
 
 完整命令、选项与退出码见 [`references/cli.md`](references/cli.md)。
@@ -158,6 +159,7 @@ protect-cleaner/
 ├── installer/                   # Windows 安装版（WinForms 安装器：安装/卸载/静默参数）
 ├── platforms/android/           # Android WebView APK 工程（发布页套壳）
 ├── platforms/harmony/           # HarmonyOS 说明（PWA / DevEco 套壳）
+├── references/multi-platform.md # 多平台架构：Flutter 客户端 + Windows 远程 Agent（pctl serve API）
 ├── docs/                        # GitHub Pages 发布网页 + demo.gif + update-manifest.json
 ├── driver/                      # Rust 内核驱动（Cargo.toml / ntoskrnl.def / build.ps1 / src/lib.rs）
 ├── ui/                          # C# WPF 界面源码（net10.0-windows）
