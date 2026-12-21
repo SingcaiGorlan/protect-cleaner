@@ -2,16 +2,16 @@
   "schema": 1,
   "channels": {
     "stable": {
-      "version": "1.0.1",
-      "released": "2026-12-21T01:24:52Z",
-      "notes": "ProtectCleaner v1.0.1 发布\n- 新增命令行接口 pctl.exe（scan/clean/stop/kill/driver/update/export）\n- 新增发布网页（GitHub Pages，明日方舟风格）与 GitHub Actions 自动发布\n- 默认订阅源指向 Pages 清单；更新源非 JSON 时给出明确提示\n- Everything 风格界面（6 主题）+ Rust 内核驱动",
+      "version": "1.0.2",
+      "released": "2026-12-21T01:36:22Z",
+      "notes": "ProtectCleaner v1.0.2\n- 全新图标（切角盾牌+琥珀斜切带），已嵌入 ProtectCleaner.exe / pctl.exe\n- 发布网页改为可读的 SLATE 深灰蓝默认主题 + PAPER 纸白浅色主题（右上角切换）\n- 增强文字对比度、字号与分区层次；站点 favicon 与品牌图标\n- 其余同 v1.0.1",
       "assets": [
         {
           "rid": "win-x64",
-          "file": "ProtectCleaner-1.0.1-win-x64.zip",
-          "url": "https://github.com/SingcaiGorlan/protect-cleaner/releases/download/v1.0.1/ProtectCleaner-1.0.1-win-x64.zip",
-          "sha256": "febad0b12c4153142af6fb419710916a58f1243c803f24b5aebfce6525039cd7",
-          "size": 304798
+          "file": "ProtectCleaner-1.0.2-win-x64.zip",
+          "url": "https://github.com/SingcaiGorlan/protect-cleaner/releases/download/v1.0.2/ProtectCleaner-1.0.2-win-x64.zip",
+          "sha256": "0beb31bba74fe2bbf6d5ab30271f450439c917342e2302f75cc1cf877398ad98",
+          "size": 315814
         }
       ]
     }
