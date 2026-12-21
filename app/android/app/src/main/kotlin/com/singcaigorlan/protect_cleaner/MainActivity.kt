@@ -149,7 +149,7 @@ class MainActivity : FlutterActivity() {
 
                 try {
                     if (Build.VERSION.SDK_INT >= 26 &&
-                        opMode(appOps, AppOpsManager.OPSTR_REQUEST_INSTALL_PACKAGES, ai.uid, pkg) == AppOpsManager.MODE_ALLOWED &&
+                        opMode(appOps, "android:request_install_packages", ai.uid, pkg) == AppOpsManager.MODE_ALLOWED &&
                         addedKeys.add("install|$pkg")
                     ) {
                         addItem(arr, "install|$pkg", label, "安装未知应用", "已允许",
