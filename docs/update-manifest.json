@@ -2,22 +2,22 @@
   "schema": 1,
   "channels": {
     "stable": {
-      "version": "1.2.2",
-      "released": "2026-12-21T05:11:48Z",
-      "notes": "ProtectCleaner v1.2.2\n- 新增【工具箱】Tab：清理统计（持久化历史）、大文件清理（桌面主目录 / Android 共享存储）、Android 残留安装包清理、应用占用排行（使用情况访问）\n- Android 原生增强：系统安全检查（ADB 调试 / 开发者选项 / Root 环境）、已卸载应用残留数据清理、app storage 统计\n- Android 风险处理支持跳转开发者选项；垃圾清理统计写入历史\n- 全平台同步构建",
+      "version": "1.3.0",
+      "released": "2026-12-21T08:32:05Z",
+      "notes": "ProtectCleaner v1.3.0（P0：从清理工具到系统健康管家）\n- 新增【体检】首页：健康评分(0-100)+等级、风险/垃圾证据清单、修复预演（确认前展示将处理项与释放空间）\n- 一键修复：风险项处置 + 垃圾清理并写入清理统计，修复后自动复检\n- 隔离区（工具箱）：处置的启动项/文件统一隔离并记录原路径，支持一键恢复\n- 规则包热更新：docs/rules/rules.json（厂商关键字 + 平台垃圾目录规则），在线→本地缓存→内置兜底\n- 精简仓库：移除过渡产物 cli-cross 与 Android WebView 壳，仅保留必要组件\n- 全平台 Flutter 应用（Win/macOS/Linux/Android）+ Windows 原生安装版/便携版",
       "assets": [
         {
           "rid": "win-x64",
-          "file": "ProtectCleaner-1.2.2-win-x64.zip",
-          "url": "https://github.com/SingcaiGorlan/protect-cleaner/releases/download/v1.2.2/ProtectCleaner-1.2.2-win-x64.zip",
-          "sha256": "79c0f351dae11c8b67450f797e7ec83bf5e6144a456b252eb44833fd20d2ec5c",
-          "size": 412703
+          "file": "ProtectCleaner-1.3.0-win-x64.zip",
+          "url": "https://github.com/SingcaiGorlan/protect-cleaner/releases/download/v1.3.0/ProtectCleaner-1.3.0-win-x64.zip",
+          "sha256": "464222d247d7bdc96a9aee18e0b8208850362a16d3bac3b8790a8b1f7668c2a5",
+          "size": 412733
         },
         {
           "rid": "win-x64-setup",
-          "file": "ProtectCleaner-Setup-1.2.2-win-x64.exe",
-          "url": "https://github.com/SingcaiGorlan/protect-cleaner/releases/download/v1.2.2/ProtectCleaner-Setup-1.2.2-win-x64.exe",
-          "sha256": "9bc6373cff815145f326ace0d5764ec9664c9a92eb9ae36fb5e5c6b308ce4530",
+          "file": "ProtectCleaner-Setup-1.3.0-win-x64.exe",
+          "url": "https://github.com/SingcaiGorlan/protect-cleaner/releases/download/v1.3.0/ProtectCleaner-Setup-1.3.0-win-x64.exe",
+          "sha256": "2b96381887adf57078a4bea7a1a34d3471b22948aad838400835551738f2a026",
           "size": 107531397
         }
       ]
