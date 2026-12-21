@@ -376,7 +376,7 @@ public partial class MainWindow : Window
         };
         g.Children.Add(box);
         var bar = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(8) };
-        Grid.SetRow(bar, 1);
+        System.Windows.Controls.Grid.SetRow(bar, 1);
         var close = new Button { Content = "关闭", Padding = new Thickness(14, 5, 14, 5), Margin = new Thickness(6, 0, 0, 0) };
         close.Click += (_, _) => win.Close();
         async Task RunPcl(string a)
