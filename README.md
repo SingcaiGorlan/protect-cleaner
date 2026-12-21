@@ -1,100 +1,158 @@
 # ProtectCleaner
 
-清理 Windows 上“结束不掉、删不掉”的自保护服务与内核驱动（如 AlibabaProtect / AliPaladin）的小工具。
-同时也是一个可复用的 **Agent Skill**（`SKILL.md`）。
+> **顽固自保护服务 / 内核驱动清理终端** —— Rust 内核驱动 × Everything 风格 WPF 界面 × 命令行 `pctl` × 发布-订阅式联网更新
 
-- **Rust 内核驱动**（`driver/`, no_std / WDM x64）— 内核态枚举与结束受保护进程；无 WDK、无 Visual Studio 构建
-- **C# WPF 界面**（`ui/`, .NET 10）— Everything 风格：即时搜索过滤、密集可排序列表、键盘快捷键、右键菜单、状态栏统计；6 套可切换主题 + 紧凑/舒适密度；发布-订阅事件总线；联网更新（订阅清单源 + 频道）
-- **命令行接口 pctl.exe**（`cli/`）— 与界面同管线：scan / clean / stop / kill / driver / update / export，支持 `--json` 与脚本退出码
-- **发布网页**（`docs/`，GitHub Pages）— 明日方舟风格发布终端，实时读取 `update-manifest.json`
-- **PowerShell 脚本**（`scripts/`）— 命令行清理（自动 UAC 提权）、同类组件扫描、更新发布
-- **Skill 文档**（`SKILL.md` + `references/`）— 方法论、已知家族、IOCTL 协议、构建环境
+[![Release](https://img.shields.io/github/v/release/SingcaiGorlan/protect-cleaner?label=release&color=ffc400&labelColor=161b23)](https://github.com/SingcaiGorlan/protect-cleaner/releases)
+[![Release Page](https://img.shields.io/badge/page-singcaigorlan.github.io%2Fprotect--cleaner-ffc400?labelColor=161b23)](https://singcaigorlan.github.io/protect-cleaner/)
+[![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-3b4758?labelColor=161b23)](#)
+[![.NET](https://img.shields.io/badge/.NET-10-3b4758?labelColor=161b23)](#)
 
-## 快速使用
+**发布页**：https://singcaigorlan.github.io/protect-cleaner/ ｜ **下载**：https://github.com/SingcaiGorlan/protect-cleaner/releases/latest ｜ **B站**：https://space.bilibili.com/ （占位，见[平台链接](#平台链接)）
+
+![ProtectCleaner 演示](docs/demo.gif)
+
+---
+
+## 项目简介
+
+**ProtectCleaner** 是一个面向 Windows 10 / 11 x64 的清理工具，针对国产客户端常见的“**自保护组件**”——
+即由「用户态常驻服务 + 内核保护驱动」组成、通过 `ObRegisterCallbacks` 拦截句柄访问或直接守护进程，
+导致任务管理器无法结束、服务删除后仍在运行、驱动文件删不掉的顽固组件（典型如 `AlibabaProtect` / `AliPaladin`、
+反作弊驱动 `ACE` / `HoYoProtect` 等）。
+
+工具把清理流程沉淀为可复用的工程：
+
+- **只读扫描**：识别服务 / 内核驱动，按签名者、启动类型、路径与已知家族给出风险分级；
+- **安全清理管线**：停止服务 → 结束关联进程（可借助内核驱动）→ 禁用并 `DeleteService` → 清理注册表 →
+  删除文件（失败则 `takeown` / `icacls` 接管权限）→ 仍被占用则 `MoveFileEx` 计划重启后删除 → 复查；
+- **图形界面**：Everything 风格 WPF 终端，即时搜索、密集可排序列表、键盘优先、右键菜单、6 套主题；
+- **命令行 `pctl`**：与界面共享同一事件管线，支持 `--json` 与脚本退出码；
+- **联网更新**：发布-订阅式清单源（GitHub Pages 上的 `update-manifest.json`）+ GitHub Releases 资产，SHA-256 校验后自动替换；
+- **可复用的 Agent Skill**：本仓库同时是一份 `SKILL.md`，技能副本随附脚本与源码，可被 Pi 等 Agent 直接加载。
+
+> 本项目是独立开源工具，与任何被清理组件的厂商无关；仅用于**本机授权设备**的维护场景。
+
+## 功能特性
+
+| 模块 | 说明 |
+| --- | --- |
+| Rust 内核驱动 | `ProtectCleaner.sys`（WDM / `no_std` / x64，约 11 KB，零 CRT 依赖）。通过 `IOCTL_PC_KILL_PROCESS` 在内核态结束受保护进程，`IOCTL_PC_ENUM_PROCESSES` 枚举进程；设备 SDDL 仅限管理员与 SYSTEM，并校验 `SeDebugPrivilege`。**无 WDK、无 Visual Studio 构建**（Rust GNU + mingw-w64 + 手写 `ntoskrnl.def`）。 |
+| WPF 界面 | .NET 10，Everything 风格：即时搜索过滤（空格 AND 多关键字）、列头排序、紧凑/舒适密度、快捷键（F5 / Ctrl+F / Ctrl+A / Space / Del / Ctrl+E / Ctrl+C）、右键上下文菜单、CSV 导出、详情与日志面板。 |
+| 多主题 | 6 套可实时切换并持久化：`Fluent Dark`、`Everything 经典`（白底蓝选中）、`Nord Dark`、`Solarized Light`、`Midnight Purple`、`OLED Black`。 |
+| 发布-订阅事件总线 | `EventBus`：扫描 / 清理 / 驱动 / 主题 / 更新 / 日志事件；模块互不直接引用，界面与 CLI 共用同一管线。 |
+| 命令行 `pctl` | `scan` / `clean` / `stop` / `kill` / `driver` / `update` / `export`，支持 `--json` 与退出码（0/1/2/3/10）。 |
+| 联网更新 | 订阅 `update-manifest.json` 地址与频道（stable / beta）；流式下载 → SHA-256 校验 → staging → 退出后脚本替换重启。 |
+| PowerShell 脚本 | `scripts/ProtectCleaner.ps1`（独立清理脚本，自动 UAC 提权）、`Scan-Similar.ps1`（同类组件扫描）、`Publish-Update.ps1`（发布端）。 |
+| 自动构建发布 | GitHub Actions：推 `v*` tag 或手动触发 → 构建驱动 + 界面 + CLI → 创建 Release → 更新 Pages 清单。 |
+| 发布网页 | `docs/index.html` 明日方舟风格发布终端（SLATE 深灰蓝 / PAPER 纸白双主题），实时读取清单渲染下载、SHA-256、更新日志。 |
+| 图标 | `assets/icon.svg` → `icon.ico`（16..256）/ `icon.png`，已嵌入 `ProtectCleaner.exe` 与 `pctl.exe`。 |
+| Skill | `SKILL.md` + `references/`：清理方法论、已知家族、IOCTL 协议、CLI、界面与更新协议、无 VS 构建环境说明。 |
+
+## 快速开始
+
+### 图形界面（推荐）
+
+从[发布页](https://singcaigorlan.github.io/protect-cleaner/)或 [Releases](https://github.com/SingcaiGorlan/protect-cleaner/releases/latest) 下载 `ProtectCleaner-<version>-win-x64.zip`，解压后运行 `ProtectCleaner.exe`（自动请求管理员权限）。
+
+1. 顶部搜索框实时过滤组件（`Ctrl+F` 聚焦、`Esc` 清空）；
+2. 勾选目标（`空格` 切换勾选 / 双击行 / “选中高危” / 全选 / 反选）；
+3. 点击 **清理所选（Del）** 或右键菜单执行单项操作；
+4. 内核驱动仍加载时 `.sys` 会自动标记为“重启后删除”，重启后再次打开确认即可。
+
+> 界面右上角状态栏显示驱动状态，可一键“安装驱动 / 卸载驱动”。驱动未签名，普通系统会拒绝加载（错误 577），
+> 需要测试签名或正式签名；**不加载驱动时所有清理功能仍可正常使用**。
+
+### 命令行 `pctl`
+
+与界面同目录的 `pctl.exe`（管理员终端）：
 
 ```powershell
-# 图形界面（自动请求管理员权限）
-C:\Users\Gorlan\Desktop\protect-cleaner\bin\ui\ProtectCleaner.exe
+pctl scan --high --running                        # 扫描（可 --json）
+pctl clean AlibabaProtect --yes --path "C:\Program Files (x86)\AlibabaProtect"
+pctl clean --high --yes                           # 清理全部高危项
+pctl stop AliPaladin                              # 仅停止并禁用
+pctl kill 2796                                    # 结束进程（优先内核态）
+pctl driver status | install | uninstall
+pctl update check | download | apply              # 联网更新（check 退出码 10 = 有新版本）
+pctl export "$env:USERPROFILE\Desktop\report.csv" --high
+```
 
-# 命令行清理某个服务（自动 UAC 提权）
+完整命令、选项与退出码见 [`references/cli.md`](references/cli.md)。
+
+### PowerShell 脚本
+
+```powershell
 powershell -ExecutionPolicy Bypass -File scripts\ProtectCleaner.ps1 `
     -Service AlibabaProtect,AliPaladin -Path 'C:\Program Files (x86)\AlibabaProtect' -ProcessName AlibabaProtect
-
-# 扫描系统中同类自保护/非微软签名组件，输出到桌面 similar-protect-scan.txt
 powershell -ExecutionPolicy Bypass -File scripts\Scan-Similar.ps1
 ```
 
-界面操作：顶部搜索框实时过滤（Ctrl+F）→ 勾选项目（空格切换勾选 / 双击行）→ “清理所选”（Delete）。
-右上角主题下拉可切换 6 套风格（Everything 经典 / Fluent Dark / Nord / Solarized / 紫 / OLED 黑），
-“紧凑”切换行密度。状态栏右侧显示驱动状态与“安装驱动/卸载驱动”；“检查更新”打开联网更新窗口。
+## 联网更新（发布-订阅式）
 
-联网更新（发布-订阅）：更新订阅源填 GitHub Pages 上的清单直链
-`https://singcaigorlan.github.io/protect-cleaner/update-manifest.json`，频道选 stable/beta。
-发布：推 tag（`git tag v1.0.1 && git push origin v1.0.1`）触发 GitHub Actions 自动构建驱动 + 界面 + CLI、
-创建 Release 并更新 `docs/update-manifest.json`；也可本地运行 `scripts/Publish-Update.ps1`。
-
-命令行（`bin\ui\pctl.exe`，管理员终端）：
+- **默认订阅源**：`https://singcaigorlan.github.io/protect-cleaner/update-manifest.json`
+- **频道**：`stable` / `beta`
+- 界面“检查更新”窗口或 CLI `--feed` 均可修改；必须填写清单 JSON 的**直链**。
+- 发布端：`scripts/Publish-Update.ps1 -Version 1.0.3 -Channel stable -BaseUrl https://your-host/protect-cleaner`，
+  或直接推送 tag 触发 GitHub Actions 自动发布：
 
 ```powershell
-pctl scan --high --running
-pctl clean AlibabaProtect --yes --path "C:\Program Files (x86)\AlibabaProtect"
-pctl update check        # 退出码 10 = 有新版本
-pctl --help
+git tag v1.0.3
+git push origin v1.0.3
 ```
 
-内核驱动仍在内核中加载时，`.sys` 文件会被计划为**重启后删除**，重启后再次打开界面确认。
+清单格式、校验与应用流程见 [`references/ui-and-updates.md`](references/ui-and-updates.md)。
+
+## 构建
+
+无 Visual Studio / WDK 的完整构建链（本机工具链见 [`references/build-env.md`](references/build-env.md)）：
+
+```powershell
+# 内核驱动 -> bin\ProtectCleaner.sys
+powershell -ExecutionPolicy Bypass -File driver\build.ps1
+
+# 界面 + CLI -> bin\ui\ProtectCleaner.exe 与 pctl.exe
+dotnet publish ui\ProtectCleaner.Ui.csproj -c Release -o bin\ui -p:Version=1.0.3
+dotnet publish cli\ProtectCleaner.Cli.csproj -c Release -o bin\ui -p:Version=1.0.3
+
+# 发布网页图标
+powershell -ExecutionPolicy Bypass -File assets\make-icon.ps1
+```
 
 ## 目录结构
 
 ```
 protect-cleaner/
-├── SKILL.md                     # Agent Skill 入口（可复制到 ~/.agents/skills/protect-cleaner/）
+├── SKILL.md                     # Agent Skill 入口（Pi 可直接加载）
 ├── README.md
-├── bin/
-│   ├── ProtectCleaner.sys       # 已编译驱动（Rust）
-│   └── ui/ProtectCleaner.exe    # 已发布 WPF 界面 + 同目录 ProtectCleaner.sys
-├── scripts/Publish-Update.ps1   # 更新发布端：打包 UI+CLI + SHA-256 + 生成 update-manifest.json
+├── assets/                      # 图标源文件与生成脚本（svg / ico / png）
+├── bin/                         # 本地构建产物（.gitignore 忽略）
 ├── cli/                         # 命令行接口 pctl（net10.0-windows 控制台）
-├── assets/                      # 图标：icon.svg / icon.ico（16..256）/ icon.png / make-icon.ps1
-├── docs/                        # GitHub Pages 发布网页（明日方舟风格）+ update-manifest.json
-├── .github/workflows/release.yml# CI：打 tag v* 自动构建驱动/界面/CLI → Release → 更新清单
-├── references/ui-and-updates.md # 界面/主题/快捷键/EventBus/联网更新协议
-├── driver/
-│   ├── Cargo.toml
-│   ├── ntoskrnl.def             # 内核导入表定义（无 WDK 时生成 ntoskrnl.a）
-│   ├── build.ps1                # 一键构建（Rust GNU + mingw gcc/dlltool）
-│   └── src/lib.rs               # 驱动程序源码
-├── ui/
-│   ├── ProtectCleaner.Ui.csproj # net10.0-windows / UseWPF
-│   ├── app.manifest             # requireAdministrator
-│   ├── NuGet.Config             # 清除坏掉的机器级 NuGet 回退目录
-│   ├── App.xaml(.cs), Theme.xaml
-│   ├── MainWindow.xaml(.cs)
-│   ├── Models.cs, Scanner.cs, Cleaner.cs, DriverClient.cs, Native.cs
-└── references/
-    ├── workflow.md              # 清除方法论 + AlibabaProtect 真实案例
-    ├── known-families.md        # 已知家族 + 本机扫描结论
-    ├── driver-ioctl.md          # 驱动 IOCTL 协议与签名说明
-    ├── build-env.md             # 无 VS 工具链与踩坑记录
-    └── system-scan-result.txt   # 本机扫描原始输出
+├── docs/                        # GitHub Pages 发布网页 + demo.gif + update-manifest.json
+├── driver/                      # Rust 内核驱动（Cargo.toml / ntoskrnl.def / build.ps1 / src/lib.rs）
+├── ui/                          # C# WPF 界面源码（net10.0-windows）
+├── scripts/                     # ProtectCleaner.ps1 / Scan-Similar.ps1 / Publish-Update.ps1
+├── references/                  # 方法论、已知家族、IOCTL、CLI、界面与更新、构建环境、本机扫描结果
+├── .github/workflows/release.yml# CI：构建 + Release + 更新 Pages 清单
+└── NuGet.Config                 # 清除损坏的机器级 NuGet 回退目录
 ```
 
-## 清理流程
+## 安全与免责声明
 
-1. 停止服务 → 结束关联进程（优先内核驱动 IOCTL，否则用户态 `Process.Kill`）
-2. 禁用服务（`Start=4`）→ `DeleteService` / `sc delete` → 清理服务注册表项
-3. 删除安装目录（失败则 `takeown` + `icacls` 接管权限重试）
-4. 仍被占用/加载的文件用 `MoveFileEx(..., MOVEFILE_DELAY_UNTIL_REBOOT)` 计划重启后删除
-5. 复查并提示重启
+- 仅用于**你拥有或获授权维护**的设备；使用前请确认目标组件可以移除。
+- **不要清理** Microsoft / Windows Defender / 系统自带服务，以及仍需使用的安全软件。
+- 删除**反作弊驱动**（ACE / SGuard / HoYoProtect / BattlEye / Vanguard / EasyAntiCheat 等）后，
+  对应游戏需要修复或重装才能启动；界面与 CLI 在执行前都会明确提示。
+- 部分组件由仍安装的宿主客户端（旺旺 / 千牛 / 阿里云盘 / 游戏等）安装，客户端升级可能重新安装；
+  根治方式是卸载宿主客户端或在其中关闭自启动/保护。
+- 内核驱动为可选项，未签名驱动受系统签名策略限制；清理核心不依赖驱动。
+- 工具不发起任何网络请求，联网仅发生在你主动“检查更新 / 下载更新”时；不写自启动项（除驱动服务本身，可一键卸载）。
 
-## 风险提示
+## 平台链接
 
-- 清理**反作弊驱动**（ACE / HoYoProtect / BattlEye / Vanguard / EAC）后，对应游戏无法启动，需修复/重装。
-- 不要删除 Microsoft / Defender / 仍需要使用的安全软件。
-- 本工具不做网络请求、不写自启动项（除内核驱动服务本身，且可一键卸载）。
-- 内核驱动未签名：普通系统会以 **577 / 1275** 拒绝加载；需测试签名（`bcdedit /set testsigning on`、
-  关闭 Secure Boot 并重启）或正式签名。驱动未加载时界面仍可正常完成用户态清理。
-
-## 重建
-
-见 `references/build-env.md`（本机无 Visual Studio：Rust GNU 工具链 + msys2 mingw-w64 + .NET 10）。
+- **发布网页（GitHub Pages）**：https://singcaigorlan.github.io/protect-cleaner/
+- **GitHub 仓库**：https://github.com/SingcaiGorlan/protect-cleaner
+- **Releases / 下载**：https://github.com/SingcaiGorlan/protect-cleaner/releases
+- **问题反馈（Issues）**：https://github.com/SingcaiGorlan/protect-cleaner/issues
+- **GitHub 主页**：https://github.com/SingcaiGorlan
+- **Bilibili（B站）**：https://space.bilibili.com/ <!-- TODO: 替换为作者 B 站主页或演示视频链接 -->
+- **其他平台**：欢迎补充（博客 / 爱发电 / 公众号等）；发布网页顶部的 `SOCIAL_LINKS` 与本节链接保持同步即可。

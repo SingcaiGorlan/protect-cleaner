@@ -3,7 +3,10 @@ using System.Windows.Media;
 
 namespace ProtectCleaner;
 
-public sealed record ThemeDef(string Id, string DisplayName, bool IsDark, Dictionary<string, string> Colors);
+public sealed record ThemeDef(string Id, string DisplayName, bool IsDark, Dictionary<string, string> Colors)
+{
+    public override string ToString() => DisplayName;
+}
 
 public static class ThemeManager
 {

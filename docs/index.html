@@ -276,6 +276,36 @@
   .cross::before { left: 5px; top: 0; width: 2px; height: 12px; }
   .cross::after { top: 5px; left: 0; height: 2px; width: 12px; }
 
+  /* ---------- preview gif ---------- */
+  .demo-frame {
+    position: relative; background: var(--panel); border: 1px solid var(--line);
+    padding: 10px; clip-path: polygon(0 0, calc(100% - 16px) 0, 100% 16px, 100% 100%, 0 100%);
+  }
+  .demo-frame::before {
+    content: ""; position: absolute; left: 0; top: 0; width: 4px; height: 100%; background: var(--amber);
+  }
+  .demo-frame img { display: block; width: 100%; height: auto; border: 1px solid var(--line); background: var(--bg); }
+  .demo-cap { margin-top: 10px; color: var(--dim); font-size: 13px; display: flex; flex-wrap: wrap; gap: 8px 18px; }
+  .demo-cap b { color: var(--text); font-weight: 600; }
+
+  /* ---------- social links ---------- */
+  .social-row { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 14px; }
+  .social-link {
+    display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px;
+    border: 1px solid var(--line2); background: var(--panel); color: var(--text);
+    font-family: var(--font-cond); letter-spacing: .08em; font-size: 13px;
+    clip-path: polygon(0 0, calc(100% - 8px) 0, 100% 8px, 100% 100%, 8px 100%, 0 calc(100% - 8px));
+    transition: border-color .15s, color .15s, transform .12s;
+  }
+  .social-link:hover { border-color: var(--amber); color: var(--amber2); transform: translateY(-1px); }
+  .social-link .ico { font-family: var(--font-mono); font-size: 12px; color: var(--amber2); }
+  .social-link small { font-family: var(--font-cn); font-size: 11.5px; color: var(--dim); letter-spacing: 0; }
+  .nav-ext { color: var(--dim); font-family: var(--font-cond); font-size: 13px; letter-spacing: .12em; padding: 7px 10px; }
+  .nav-ext:hover { color: var(--amber2); }
+  footer .foot-links { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 12px; }
+  footer .foot-links a { color: var(--dim); border-bottom: 1px solid transparent; }
+  footer .foot-links a:hover { color: var(--amber2); border-bottom-color: var(--amber); }
+
   @media (max-width: 900px) {
     .cards { grid-template-columns: 1fr; }
     .feed-grid { grid-template-columns: 1fr; }
@@ -301,6 +331,7 @@
       <span>/ RELEASE TERMINAL</span>
     </a>
     <nav class="links">
+      <a href="#preview">PREVIEW</a>
       <a href="#download">DOWNLOAD</a>
       <a href="#features">FEATURES</a>
       <a href="#feed">FEED</a>
@@ -308,6 +339,8 @@
       <a href="#repo">REPO</a>
     </nav>
     <div class="top-right">
+      <a class="nav-ext" data-social="github" href="https://github.com/SingcaiGorlan/protect-cleaner" target="_blank" rel="noopener">GITHUB</a>
+      <a class="nav-ext" data-social="bilibili" href="https://space.bilibili.com/" target="_blank" rel="noopener">BILIBILI</a>
       <button class="btn small" id="themeBtn" title="切换深色 / 浅色（纸白）主题">浅色</button>
       <div class="online"><span class="dot"></span><span>TERMINAL ONLINE</span></div>
     </div>
@@ -322,7 +355,8 @@
     <p class="subtitle">顽固自保护服务 / 内核驱动清理终端 · <b>Rust 内核驱动</b> × <b>Everything 风格 WPF 界面</b> × <b>发布-订阅式联网更新</b></p>
     <div class="hero-actions">
       <a id="downloadBtn" class="btn primary" href="#download">▼ 下载 WINDOWS 版</a>
-      <a class="btn" href="https://github.com/SingcaiGorlan/protect-cleaner" target="_blank" rel="noopener">GITHUB 仓库</a>
+      <a class="btn" data-social="github" href="https://github.com/SingcaiGorlan/protect-cleaner" target="_blank" rel="noopener">GITHUB 仓库</a>
+      <a class="btn" data-social="bilibili" href="https://space.bilibili.com/" target="_blank" rel="noopener">B 站</a>
       <a class="btn" href="#feed">订阅源</a>
       <span class="hero-ver">CURRENT <b id="heroVersion">v1.0.0</b> · <span id="heroChannel">stable</span></span>
     </div>
@@ -343,11 +377,31 @@
     </div>
   </div>
 
+  <!-- ================= PREVIEW ================= -->
+  <section id="preview">
+    <div class="wrap">
+      <div class="sec-head">
+        <div class="sec-no">01</div>
+        <div class="sec-title">PREVIEW<small>真实界面录制：主界面 / Everything 经典浅色主题与实时过滤 / 选中高危 / 联网更新</small></div>
+        <div class="tag">DEMO.GIF</div>
+      </div>
+      <div class="demo-frame">
+        <img src="demo.gif" alt="ProtectCleaner 演示动画：扫描、主题切换、实时过滤、选中高危、联网更新" loading="lazy" />
+      </div>
+      <div class="demo-cap">
+        <span><b>01</b> Fluent Dark 主界面 + 详情面板</span>
+        <span><b>02</b> Everything 经典浅色主题，搜索框即时过滤</span>
+        <span><b>03</b> 一键选中全部高危项</span>
+        <span><b>04</b> 订阅清单发现新版本（SHA-256 校验）</span>
+      </div>
+    </div>
+  </section>
+
   <!-- ================= DOWNLOAD / MANIFEST ================= -->
   <section id="download">
     <div class="wrap">
       <div class="sec-head">
-        <div class="sec-no">01</div>
+        <div class="sec-no">02</div>
         <div class="sec-title">DOWNLOAD<small>当前频道的最新构建 · 清单实时读取自 update-manifest.json</small></div>
         <div class="tag" id="manifestSource">MANIFEST ●</div>
       </div>
@@ -374,7 +428,7 @@
   <section id="features">
     <div class="wrap">
       <div class="sec-head">
-        <div class="sec-no">02</div>
+        <div class="sec-no">03</div>
         <div class="sec-title">CAPABILITIES<small>清理管线 · 界面 · 内核辅助</small></div>
         <div class="tag">3 MODULES</div>
       </div>
@@ -417,7 +471,7 @@
   <section id="feed">
     <div class="wrap">
       <div class="sec-head">
-        <div class="sec-no">03</div>
+        <div class="sec-no">04</div>
         <div class="sec-title">UPDATE FEED<small>订阅源怎么填 · 复制下方地址到 ProtectCleaner 的“检查更新”窗口</small></div>
         <div class="tag">MANIFEST FEED</div>
       </div>
@@ -450,7 +504,7 @@
   <section id="changelog">
     <div class="wrap">
       <div class="sec-head">
-        <div class="sec-no">04</div>
+        <div class="sec-no">05</div>
         <div class="sec-title">CHANGELOG<small>版本发布记录 · 由 GitHub Actions 在打 tag 时自动生成清单与 Release</small></div>
         <div class="tag" id="changelogTag">—</div>
       </div>
@@ -464,7 +518,7 @@
   <section id="repo">
     <div class="wrap">
       <div class="sec-head">
-        <div class="sec-no">05</div>
+        <div class="sec-no">06</div>
         <div class="sec-title">REPOSITORY<small>源码 · 发布工作流 · 发布端脚本</small></div>
         <div class="tag">GITHUB</div>
       </div>
@@ -482,6 +536,13 @@ git tag v1.0.1 &amp;&amp; git push origin v1.0.1
 
 <span class="c"># 本地手动发布（上传 dist 到任意静态 HTTP(S) 主机）</span>
 powershell -File scripts\Publish-Update.ps1 -Version 1.0.1 -Channel stable -BaseUrl https://your-host/protect-cleaner</div>
+      <div class="social-row">
+        <a class="social-link" data-social="github" href="https://github.com/SingcaiGorlan/protect-cleaner" target="_blank" rel="noopener"><span class="ico">GH</span>GitHub 仓库 <small>源码 / Issues / Releases</small></a>
+        <a class="social-link" data-social="profile" href="https://github.com/SingcaiGorlan" target="_blank" rel="noopener"><span class="ico">@</span>GitHub 主页 <small>SingcaiGorlan</small></a>
+        <a class="social-link" data-social="releases" href="https://github.com/SingcaiGorlan/protect-cleaner/releases" target="_blank" rel="noopener"><span class="ico">↓</span>Releases <small>历史版本下载</small></a>
+        <a class="social-link" data-social="bilibili" href="https://space.bilibili.com/" target="_blank" rel="noopener"><span class="ico">TV</span>Bilibili <small>演示与更新</small></a>
+        <a class="social-link" data-social="issues" href="https://github.com/SingcaiGorlan/protect-cleaner/issues" target="_blank" rel="noopener"><span class="ico">!</span>反馈 <small>Issue / 建议</small></a>
+      </div>
       <div class="note" style="margin-top:14px">
         发布端产物：<code>ProtectCleaner-&lt;version&gt;-win-x64.zip</code>（含 WPF 界面 + <code>ProtectCleaner.sys</code>）与 <code>update-manifest.json</code>；
         GitHub Actions 会把 zip 上传到 Release 资产，并把清单提交到 <code>docs/update-manifest.json</code>，本页面实时读取该清单。
@@ -498,11 +559,33 @@ powershell -File scripts\Publish-Update.ps1 -Version 1.0.1 -Channel stable -Base
     </div>
     <div class="mono">PROTECT CLEANER · RELEASE TERMINAL · <span id="footYear"></span></div>
   </div>
+  <div class="wrap foot-links">
+    <a data-social="github" href="https://github.com/SingcaiGorlan/protect-cleaner" target="_blank" rel="noopener">GitHub 仓库</a>
+    <a href="#top">发布页首页</a>
+    <a data-social="releases" href="https://github.com/SingcaiGorlan/protect-cleaner/releases" target="_blank" rel="noopener">Releases</a>
+    <a data-social="issues" href="https://github.com/SingcaiGorlan/protect-cleaner/issues" target="_blank" rel="noopener">Issues</a>
+    <a data-social="bilibili" href="https://space.bilibili.com/" target="_blank" rel="noopener">B 站</a>
+    <a data-social="profile" href="https://github.com/SingcaiGorlan" target="_blank" rel="noopener">GitHub 主页</a>
+  </div>
 </footer>
 
 <script>
 (function () {
   "use strict";
+
+  // ====== 平台链接（改这里即可同步页面所有 GitHub / B站 / 其他平台链接） ======
+  var SOCIAL_LINKS = {
+    github: "https://github.com/SingcaiGorlan/protect-cleaner",
+    profile: "https://github.com/SingcaiGorlan",
+    releases: "https://github.com/SingcaiGorlan/protect-cleaner/releases",
+    issues: "https://github.com/SingcaiGorlan/protect-cleaner/issues",
+    bilibili: "https://space.bilibili.com/"   // TODO: 替换为作者 B站主页 / 演示视频链接
+  };
+  Object.keys(SOCIAL_LINKS).forEach(function (key) {
+    var url = SOCIAL_LINKS[key];
+    if (!url) return;
+    Array.prototype.forEach.call(document.querySelectorAll('[data-social="' + key + '"]'), function (a) { a.href = url; });
+  });
 
   var REPO = "SingcaiGorlan/protect-cleaner";
   var PAGES_FEED = "https://singcaigorlan.github.io/protect-cleaner/update-manifest.json";

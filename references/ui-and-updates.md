@@ -99,6 +99,7 @@ powershell -ExecutionPolicy Bypass -File scripts\Publish-Update.ps1 `
 - **发布网页**：`docs/index.html`（明日方舟风格：硬切角/警示条纹/终端读数/琥珀强调），提供 **SLATE 深灰蓝**（默认，避免纯黑看不清）
   与 **PAPER 纸白** 双主题（右上角切换，localStorage 记忆）；运行时 fetch 同目录 `update-manifest.json`
   渲染版本、下载按钮、大小、SHA-256、频道切换与更新日志；离线时回退到内置数据。站点 favicon/icon 来自 `assets/icon.png`、`docs/favicon.ico`。
+- **演示 GIF 与社交链接**：`docs/demo.gif`（真实界面渲染合成，615KB）展示 4 个画面；页面顶部/`SOCIAL_LINKS` 与 README「平台链接」统一维护 GitHub / Releases / Issues / B站 / 其他平台链接。
 - **图标**：`assets/icon.svg` 为设计源（切角深灰蓝底板 + 白色盾牌 + 琥珀斜切带），`assets/make-icon.ps1` 用 System.Drawing
   生成 `icon.ico`（16/24/32/48/64/128/256，PNG 压缩条目）与 `icon.png` / `icon-512.png`；已通过 `<ApplicationIcon>` 嵌入
   `ProtectCleaner.exe` 与 `pctl.exe`，WPF 窗口图标为 `Resources/icon.ico`。

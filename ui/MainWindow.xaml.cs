@@ -81,9 +81,8 @@ public partial class MainWindow : Window
         VersionText.Text = "v" + UpdateService.CurrentVersionText;
 
         _suppressThemeEvent = true;
-        ThemeCombo.ItemsSource = ThemeManager.Themes;
-        ThemeCombo.DisplayMemberPath = "DisplayName";
         ThemeCombo.SelectedValuePath = "Id";
+        ThemeCombo.ItemsSource = ThemeManager.Themes;
         ThemeCombo.SelectedValue = ThemeManager.ById(_settings.Theme)?.Id ?? ThemeManager.Themes[0].Id;
         CompactCheck.IsChecked = _settings.Compact;
         DetailsCheck.IsChecked = _settings.ShowDetails;
