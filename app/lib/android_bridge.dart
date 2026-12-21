@@ -89,3 +89,86 @@ class AndroidBridge {
     } catch (_) {}
   }
 }
+
+/// Android 工具箱扩展方法
+extension AndroidBridgeTools on AndroidBridge {
+  static const MethodChannel _ch2 = MethodChannel('protect_cleaner/platform');
+
+  static Future<List<FileEntry>> scanApks() async {
+    try {
+      final raw = await _ch2.invokeMethod<String>('scanApks');
+      return _parseFiles(raw);
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  static Future<List<FileEntry>> scanLargeFiles(int minBytes) async {
+    try {
+      final raw = await _ch2.invokeMethod<String>('scanLargeFiles', {'minBytes': minBytes});
+      return _parseFiles(raw);
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  static List<FileEntry> _parseFiles(String? raw) {
+    final out = <FileEntry>[];
+    try {
+      final decoded = jsonDecode(raw ?? '[]');
+      if (decoded is List) {
+        for (final e in decoded) {
+          if (e is! Map) continue;
+          out.add(FileEntry(
+            path: (e['path'] ?? '').toString(),
+            name: (e['name'] ?? '').toString(),
+            size: e['size'] is num ? (e['size'] as num).toInt() : 0,
+          ));
+        }
+      }
+    } catch (_) {}
+    return out;
+  }
+
+  static Future<bool> hasUsageAccess() async {
+    try {
+      return await _ch2.invokeMethod<bool>('hasUsageAccess') ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<void> requestUsageAccess() async {
+    try {
+      await _ch2.invokeMethod('requestUsageAccess');
+    } catch (_) {}
+  }
+
+  static Future<List<AppStorageInfo>> appStorage() async {
+    final out = <AppStorageInfo>[];
+    try {
+      final raw = await _ch2.invokeMethod<String>('appStorage');
+      final decoded = jsonDecode(raw ?? '[]');
+      if (decoded is List) {
+        for (final e in decoded) {
+          if (e is! Map) continue;
+          out.add(AppStorageInfo(
+            package: (e['package'] ?? '').toString(),
+            label: (e['label'] ?? '').toString(),
+            total: e['total'] is num ? (e['total'] as num).toInt() : 0,
+            cache: e['cache'] is num ? (e['cache'] as num).toInt() : 0,
+          ));
+        }
+      }
+    } catch (_) {}
+    return out;
+  }
+
+  static Future<String?> filesDir() async {
+    try {
+      return await _ch2.invokeMethod<String>('filesDir');
+    } catch (_) {
+      return null;
+    }
+  }
+}

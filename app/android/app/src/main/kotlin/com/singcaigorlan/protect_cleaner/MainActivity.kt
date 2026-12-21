@@ -1,7 +1,10 @@
 package com.singcaigorlan.protect_cleaner
 
 import android.app.AppOpsManager
+import android.app.usage.StorageStatsManager
 import android.app.admin.DevicePolicyManager
+import android.os.Process
+import android.os.storage.StorageManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ApplicationInfo
@@ -55,6 +58,15 @@ class MainActivity : FlutterActivity() {
                             requestAllFilesAccess()
                             result.success(true)
                         }
+                        "scanApks" -> result.success(scanApks())
+                        "scanLargeFiles" -> result.success(scanLargeFiles(call.argument<Int>("minBytes") ?: 20 * 1024 * 1024))
+                        "hasUsageAccess" -> result.success(hasUsageAccess())
+                        "requestUsageAccess" -> {
+                            requestUsageAccess()
+                            result.success(true)
+                        }
+                        "appStorage" -> result.success(appStorage())
+                        "filesDir" -> result.success(filesDir.absolutePath)
                         else -> result.notImplemented()
                     }
                 } catch (e: Exception) {
@@ -165,10 +177,51 @@ class MainActivity : FlutterActivity() {
             }
         } catch (_: Exception) {}
 
+        // 4) system security state checks
+        try {
+            val adb = Settings.Global.getInt(contentResolver, Settings.Global.ADB_ENABLED, 0)
+            if (adb == 1) {
+                addItem(arr, "system|adb", "USB 调试 (ADB)", "系统安全", "已开启",
+                    "开启 ADB 后连接电脑即可调试/安装应用，建议不用时关闭", "", 1)
+            }
+        } catch (_: Exception) {}
+        try {
+            val dev = Settings.Global.getInt(contentResolver, Settings.Global.DEVELOPMENT_SETTINGS_ENABLED, 0)
+            if (dev == 1) {
+                addItem(arr, "system|dev", "开发者选项", "系统安全", "已开启",
+                    "开发者选项已开启，包含 USB 调试、模拟位置等高级能力", "", 0)
+            }
+        } catch (_: Exception) {}
+        try {
+            val rootPaths = listOf(
+                "/system/bin/su", "/system/xbin/su", "/sbin/su", "/su/bin/su",
+                "/system/app/Superuser.apk", "/data/adb/magisk", "/data/adb/ksu"
+            )
+            if (rootPaths.any { File(it).exists() }) {
+                addItem(arr, "system|root", "Root 环境", "系统安全", "检测到 su/Magisk",
+                    "设备已被 Root，系统完整性降低；不建议在不信任的应用中保存敏感信息", "", 1)
+            }
+        } catch (_: Exception) {}
+
         return arr.toString()
     }
 
     private fun remediate(id: String): String {
+        if (id == "system|adb" || id == "system|dev") {
+            return try {
+                val i = Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                startActivity(i)
+                "已打开开发者选项，请关闭 USB 调试/开发者选项后返回重新扫描"
+            } catch (e: Exception) {
+                "无法打开开发者选项：${e.message}"
+            }
+        }
+        if (id == "system|root") {
+            return "Root 环境无法自动处理；请自行评估后决定是否移除 su/Magisk"
+        }
+        val idx0 = id.indexOf('|')
+        if (idx0 > 0 && id.substring(0, idx0) == "system") return "系统级状态无法自动处理"
         val idx = id.indexOf('|')
         val type = if (idx > 0) id.substring(0, idx) else "app"
         val pkg = if (idx > 0) id.substring(idx + 1) else id
@@ -279,11 +332,151 @@ class MainActivity : FlutterActivity() {
                 if (t2.isDirectory) thumbs.add(t2.absolutePath)
             } catch (_: Exception) {}
             addGroup("缩略图缓存", "相册缩略图缓存（.thumbnails）", thumbs)
+
+            // leftover data dirs of uninstalled apps
+            val orphans = ArrayList<String>()
+            try {
+                val installed = pm.getInstalledApplications(0).map { it.packageName }.toHashSet()
+                val dataDir = File(ext, "Android/data")
+                val children = dataDir.listFiles()
+                if (children != null) {
+                    for (d in children) {
+                        if (!d.isDirectory) continue
+                        val name = d.name
+                        if (!name.contains('.') || installed.contains(name)) continue
+                        orphans.add(d.absolutePath)
+                        if (orphans.size > 200) break
+                    }
+                }
+            } catch (_: Exception) {}
+            addGroup("已卸载应用残留数据", "Android/data 下对应应用已卸载的残留目录", orphans)
         }
 
         val root = JSONObject()
         root.put("allFiles", allFiles)
         root.put("groups", groups)
         return root.toString()
+    }
+
+    // ------------------------------------------------------------------ toolbox: apks / large files
+
+    private fun scanApks(): String {
+        val ext = Environment.getExternalStorageDirectory()
+        val out = JSONArray()
+        fun walk(dir: File, depth: Int) {
+            if (depth > 3 || out.length() >= 100) return
+            val children = dir.listFiles() ?: return
+            for (f in children) {
+                if (out.length() >= 100) return
+                val n = f.name
+                if (f.isDirectory) {
+                    if (f.isHidden || n == "Android" || n == "DCIM" || n == ".thumbnails") continue
+                    walk(f, depth + 1)
+                } else if (n.lowercase().endsWith(".apk")) {
+                    val o = JSONObject()
+                    o.put("path", f.absolutePath)
+                    o.put("name", n)
+                    o.put("size", f.length())
+                    out.put(o)
+                }
+            }
+        }
+        try { walk(ext, 0) } catch (_: Exception) {}
+        return out.toString()
+    }
+
+    private fun scanLargeFiles(minBytes: Int): String {
+        if (!hasAllFilesAccess()) return "[]"
+        val ext = Environment.getExternalStorageDirectory()
+        val found = ArrayList<File>()
+        fun walk(dir: File, depth: Int) {
+            if (depth > 3 || found.size > 400) return
+            val children = dir.listFiles() ?: return
+            for (f in children) {
+                if (found.size > 400) return
+                val n = f.name
+                if (f.isDirectory) {
+                    if (f.isHidden || n == "Android" || n == "DCIM" || n == "Pictures" && depth == 0 && false) continue
+                    walk(f, depth + 1)
+                } else {
+                    try {
+                        if (f.length() >= minBytes.toLong()) found.add(f)
+                    } catch (_: Exception) {}
+                }
+            }
+        }
+        try {
+            walk(ext, 0)
+            // explicitly include DCIM/Pictures/Movies/Download big files (walk skips DCIM above for perf; scan them separately)
+            for (sub in listOf("DCIM", "Pictures", "Movies", "Download", "Documents")) {
+                val d = File(ext, sub)
+                if (d.isDirectory) {
+                    val st = d.walkTopDown().maxDepth(3).filter { it.isFile && it.length() >= minBytes.toLong() }.take(200).toList()
+                    found.addAll(st)
+                }
+            }
+        } catch (_: Exception) {}
+        found.sortByDescending { it.length() }
+        val out = JSONArray()
+        for (f in found.distinctBy { it.absolutePath }.take(60)) {
+            val o = JSONObject()
+            o.put("path", f.absolutePath)
+            o.put("name", f.name)
+            o.put("size", f.length())
+            out.put(o)
+        }
+        return out.toString()
+    }
+
+    // ------------------------------------------------------------------ toolbox: app storage (usage access)
+
+    private fun hasUsageAccess(): Boolean {
+        return try {
+            val appOps = getSystemService(Context.APP_OPS_SERVICE) as AppOpsManager
+            val mode = if (Build.VERSION.SDK_INT >= 29)
+                appOps.unsafeCheckOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), packageName)
+            else @Suppress("DEPRECATION") appOps.checkOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), packageName)
+            mode == AppOpsManager.MODE_ALLOWED
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    private fun requestUsageAccess() {
+        try {
+            val i = Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            startActivity(i)
+        } catch (_: Exception) {}
+    }
+
+    @Suppress("DEPRECATION")
+    private fun appStorage(): String {
+        val out = JSONArray()
+        if (Build.VERSION.SDK_INT < 26 || !hasUsageAccess()) return out.toString()
+        try {
+            val sm = getSystemService(Context.STORAGE_STATS_SERVICE) as StorageStatsManager
+            val pm = packageManager
+            val user = Process.myUserHandle()
+            val apps = pm.getInstalledApplications(0).filter { (it.flags and ApplicationInfo.FLAG_SYSTEM) == 0 }
+            val list = ArrayList<Triple<String, Long, Long>>()
+            for (ai in apps) {
+                try {
+                    val st = sm.queryStatsForPackage(StorageManager.UUID_DEFAULT, ai.packageName, user)
+                    val total = st.appBytes + st.dataBytes + st.cacheBytes
+                    list.add(Triple(ai.packageName, total, st.cacheBytes))
+                } catch (_: Exception) {}
+            }
+            list.sortByDescending { it.second }
+            for (t in list.take(60)) {
+                val o = JSONObject()
+                o.put("package", t.first)
+                o.put("label", appLabel(pm, t.first))
+                o.put("total", t.second)
+                o.put("cache", t.third)
+                out.put(o)
+            }
+        } catch (_: Exception) {}
+        return out.toString()
     }
 }

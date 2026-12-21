@@ -61,3 +61,20 @@ class JunkCleanResult {
   final int errors;
   const JunkCleanResult({required this.freedBytes, required this.deletedFiles, required this.errors});
 }
+
+/// 大文件 / 安装包条目
+class FileEntry {
+  final String path;
+  final String name;
+  final int size;
+  const FileEntry({required this.path, required this.name, required this.size});
+}
+
+/// 应用占用（Android，需“使用情况访问”权限）
+class AppStorageInfo {
+  final String package;
+  final String label;
+  final int total;
+  final int cache;
+  const AppStorageInfo({required this.package, required this.label, required this.total, required this.cache});
+}

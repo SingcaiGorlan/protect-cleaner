@@ -3,9 +3,11 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 
 import 'android_bridge.dart';
+import 'history.dart';
 import 'junk_scanner.dart';
 import 'models.dart';
 import 'risk_scanner.dart';
+import 'tools_scanner.dart';
 import 'util.dart';
 
 void main() => runApp(const ProtectCleanerApp());
@@ -73,7 +75,7 @@ class HomePage extends StatelessWidget {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     return DefaultTabController(
-      length: 2,
+      length: 3,
       child: Scaffold(
         appBar: AppBar(
           titleSpacing: 16,
@@ -113,10 +115,11 @@ class HomePage extends StatelessWidget {
             tabs: const [
               Tab(icon: Icon(Icons.shield_outlined), text: '风险检测'),
               Tab(icon: Icon(Icons.cleaning_services_outlined), text: '垃圾清理'),
+              Tab(icon: Icon(Icons.handyman_outlined), text: '工具箱'),
             ],
           ),
         ),
-        body: const TabBarView(children: [_RiskView(), _JunkView()]),
+        body: const TabBarView(children: [_RiskView(), _JunkView(), _ToolsView()]),
       ),
     );
   }
@@ -499,6 +502,7 @@ class _JunkViewState extends State<_JunkView> {
     final res = await JunkScanner.clean(targets, onProgress: (deleted, errors) {
       if (mounted) setState(() => _status = '已删除 $deleted 个文件${errors > 0 ? '，$errors 个被占用/无权限' : ''}');
     });
+    await HistoryStore.addJunkClean(res.freedBytes, res.deletedFiles);
     if (!mounted) return;
     setState(() {
       _cleaning = false;
@@ -682,6 +686,393 @@ class _JunkViewState extends State<_JunkView> {
             ),
           ),
         ),
+      ],
+    );
+  }
+}
+
+// ============================================================================
+// 工具箱：清理统计 / 大文件清理 / 残留安装包 / 应用占用排行
+// ============================================================================
+class _ToolsView extends StatefulWidget {
+  const _ToolsView();
+
+  @override
+  State<_ToolsView> createState() => _ToolsViewState();
+}
+
+class _ToolsViewState extends State<_ToolsView> {
+  CleanHistory? _history;
+  List<FileEntry> _largeFiles = [];
+  List<FileEntry> _apks = [];
+  List<AppStorageInfo> _appStorage = [];
+  bool _usageOk = true;
+  bool _scanningLarge = false;
+  bool _scanningApks = false;
+  bool _scanningStorage = false;
+  final Set<String> _selLarge = {};
+  final Set<String> _selApks = {};
+
+  @override
+  void initState() {
+    super.initState();
+    _loadHistory();
+    if (Platform.isAndroid) _refreshUsage();
+  }
+
+  Future<void> _loadHistory() async {
+    final h = await HistoryStore.load();
+    if (mounted) setState(() => _history = h);
+  }
+
+  Future<void> _refreshUsage() async {
+    final ok = await AndroidBridgeTools.hasUsageAccess();
+    if (mounted) setState(() => _usageOk = ok);
+  }
+
+  Future<void> _scanLarge() async {
+    setState(() {
+      _scanningLarge = true;
+      _selLarge.clear();
+    });
+    List<FileEntry> list;
+    if (Platform.isAndroid) {
+      list = await AndroidBridgeTools.scanLargeFiles(20 * 1024 * 1024);
+    } else {
+      list = await ToolsScanner.scanLargeFiles(minBytes: 50 * 1024 * 1024);
+    }
+    if (!mounted) return;
+    setState(() {
+      _largeFiles = list;
+      _scanningLarge = false;
+    });
+  }
+
+  Future<void> _deleteLarge() async {
+    final targets = _largeFiles.where((f) => _selLarge.contains(f.path)).toList();
+    if (targets.isEmpty) return;
+    final ok = await _confirm('删除选中大文件', '将永久删除 ${targets.length} 个文件（${formatBytes(targets.fold<int>(0, (s, f) => s + f.size))}），不可恢复。确认继续？');
+    if (!ok) return;
+    var freed = 0;
+    var count = 0;
+    for (final f in targets) {
+      try {
+        final file = File(f.path);
+        if (file.existsSync()) {
+          await file.delete();
+          freed += f.size;
+          count++;
+        }
+      } catch (_) {}
+    }
+    await HistoryStore.addFilesDeleted(freed, count);
+    await _loadHistory();
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('已删除 $count 个文件，释放 ${formatBytes(freed)}')),
+    );
+    await _scanLarge();
+  }
+
+  Future<void> _scanApks() async {
+    setState(() {
+      _scanningApks = true;
+      _selApks.clear();
+    });
+    final list = await AndroidBridgeTools.scanApks();
+    if (!mounted) return;
+    setState(() {
+      _apks = list;
+      _scanningApks = false;
+    });
+  }
+
+  Future<void> _deleteApks() async {
+    final targets = _apks.where((f) => _selApks.contains(f.path)).toList();
+    if (targets.isEmpty) return;
+    final ok = await _confirm('删除选中安装包', '将永久删除 ${targets.length} 个 APK 文件（${formatBytes(targets.fold<int>(0, (s, f) => s + f.size))}）。确认继续？');
+    if (!ok) return;
+    var freed = 0;
+    var count = 0;
+    for (final f in targets) {
+      try {
+        final file = File(f.path);
+        if (file.existsSync()) {
+          await file.delete();
+          freed += f.size;
+          count++;
+        }
+      } catch (_) {}
+    }
+    await HistoryStore.addFilesDeleted(freed, count, apk: true);
+    await _loadHistory();
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('已删除 $count 个安装包，释放 ${formatBytes(freed)}')),
+    );
+    await _scanApks();
+  }
+
+  Future<void> _loadAppStorage() async {
+    setState(() => _scanningStorage = true);
+    final list = await AndroidBridgeTools.appStorage();
+    if (!mounted) return;
+    setState(() {
+      _appStorage = list;
+      _scanningStorage = false;
+    });
+  }
+
+  Future<bool> _confirm(String title, String message) async {
+    final r = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(title),
+        content: Text(message),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('取消')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('确认')),
+        ],
+      ),
+    );
+    return r == true;
+  }
+
+  Widget _card({required BuildContext context, required String title, required String subtitle, required Widget child}) {
+    final cs = Theme.of(context).colorScheme;
+    return Container(
+      margin: const EdgeInsets.symmetric(vertical: 5),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: cs.surface,
+        border: Border.all(color: cs.onSurface.withValues(alpha: 0.12)),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(title, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14.5)),
+          const SizedBox(height: 2),
+          Text(subtitle, style: TextStyle(fontSize: 12, color: cs.onSurface.withValues(alpha: 0.68))),
+          const SizedBox(height: 8),
+          child,
+        ],
+      ),
+    );
+  }
+
+  Widget _fileList(BuildContext context, List<FileEntry> files, Set<String> sel, VoidCallback onChanged) {
+    final cs = Theme.of(context).colorScheme;
+    return Column(
+      children: files.map((f) {
+        final checked = sel.contains(f.path);
+        return InkWell(
+          onTap: () {
+            if (checked) {
+              sel.remove(f.path);
+            } else {
+              sel.add(f.path);
+            }
+            onChanged();
+          },
+          child: Row(
+            children: [
+              Checkbox(
+                value: checked,
+                activeColor: _amber,
+                checkColor: const Color(0xFF0B0D10),
+                onChanged: (v) {
+                  if (v == true) {
+                    sel.add(f.path);
+                  } else {
+                    sel.remove(f.path);
+                  }
+                  onChanged();
+                },
+              ),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(f.name, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13)),
+                    Text(f.path,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 11, color: cs.onSurface.withValues(alpha: 0.5), fontFamily: 'monospace')),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              Text(formatBytes(f.size), style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 12.5)),
+            ],
+          ),
+        );
+      }).toList(),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final h = _history;
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 16),
+      children: [
+        _card(
+          context: context,
+          title: '清理统计',
+          subtitle: '记录本机清理释放的空间与文件数量',
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Wrap(spacing: 18, runSpacing: 6, children: [
+                Text('累计释放：${formatBytes(h?.totalFreedBytes ?? 0)}', style: const TextStyle(fontWeight: FontWeight.w600)),
+                Text('删除文件：${h?.totalDeletedFiles ?? 0} 个'),
+                Text('清理次数：${h?.cleanRuns ?? 0} 次'),
+              ]),
+              if (h?.lastCleanAt != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: Text('上次清理：${h!.lastCleanAt!.replaceFirst('T', ' ').split('.').first}',
+                      style: TextStyle(fontSize: 12, color: cs.onSurface.withValues(alpha: 0.65))),
+                ),
+            ],
+          ),
+        ),
+        _card(
+          context: context,
+          title: '大文件查找',
+          subtitle: Platform.isAndroid
+              ? '扫描共享存储中 ≥20MB 的文件（需授予“所有文件访问”）'
+              : '扫描用户主目录中 ≥50MB 的文件（跳过缓存/系统目录）',
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(children: [
+                OutlinedButton.icon(
+                  onPressed: _scanningLarge ? null : _scanLarge,
+                  icon: const Icon(Icons.search, size: 18),
+                  label: Text(_scanningLarge ? '扫描中…' : '扫描大文件'),
+                ),
+                const SizedBox(width: 10),
+                if (_largeFiles.isNotEmpty)
+                  FilledButton.icon(
+                    onPressed: _selLarge.isEmpty ? null : _deleteLarge,
+                    icon: const Icon(Icons.delete_outline, size: 18),
+                    label: Text('删除所选 (${_selLarge.length})'),
+                  ),
+              ]),
+              if (_largeFiles.isEmpty && !_scanningLarge)
+                Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: Text('尚未扫描', style: TextStyle(fontSize: 12, color: cs.onSurface.withValues(alpha: 0.55))),
+                ),
+              if (_largeFiles.isNotEmpty) ...[
+                Row(children: [
+                  TextButton(
+                    onPressed: () => setState(() {
+                      if (_selLarge.length == _largeFiles.length) {
+                        _selLarge.clear();
+                      } else {
+                        _selLarge
+                          ..clear()
+                          ..addAll(_largeFiles.map((e) => e.path));
+                      }
+                    }),
+                    child: Text(_selLarge.length == _largeFiles.length ? '清空选择' : '全选'),
+                  ),
+                  Text('共 ${_largeFiles.length} 个', style: TextStyle(fontSize: 12, color: cs.onSurface.withValues(alpha: 0.6))),
+                ]),
+                _fileList(context, _largeFiles, _selLarge, () => setState(() {})),
+              ],
+            ],
+          ),
+        ),
+        if (Platform.isAndroid) ...[
+          _card(
+            context: context,
+            title: '残留安装包清理',
+            subtitle: '查找共享存储中的 .apk 文件（下载目录、根目录等）',
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(children: [
+                  OutlinedButton.icon(
+                    onPressed: _scanningApks ? null : _scanApks,
+                    icon: const Icon(Icons.search, size: 18),
+                    label: Text(_scanningApks ? '扫描中…' : '扫描 APK'),
+                  ),
+                  const SizedBox(width: 10),
+                  if (_apks.isNotEmpty)
+                    FilledButton.icon(
+                      onPressed: _selApks.isEmpty ? null : _deleteApks,
+                      icon: const Icon(Icons.delete_outline, size: 18),
+                      label: Text('删除所选 (${_selApks.length})'),
+                    ),
+                ]),
+                if (_apks.isNotEmpty) ...[
+                  Row(children: [
+                    TextButton(
+                      onPressed: () => setState(() {
+                        if (_selApks.length == _apks.length) {
+                          _selApks.clear();
+                        } else {
+                          _selApks
+                            ..clear()
+                            ..addAll(_apks.map((e) => e.path));
+                        }
+                      }),
+                      child: Text(_selApks.length == _apks.length ? '清空选择' : '全选'),
+                    ),
+                    Text('共 ${_apks.length} 个', style: TextStyle(fontSize: 12, color: cs.onSurface.withValues(alpha: 0.6))),
+                  ]),
+                  _fileList(context, _apks, _selApks, () => setState(() {})),
+                ],
+              ],
+            ),
+          ),
+          _card(
+            context: context,
+            title: '应用占用排行',
+            subtitle: '统计用户安装应用的数据与缓存占用（需“使用情况访问”权限）',
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (!_usageOk)
+                  FilledButton.icon(
+                    onPressed: () async {
+                      await AndroidBridgeTools.requestUsageAccess();
+                      if (mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(content: Text('请在“使用情况访问”列表中允许 ProtectCleaner，返回后点“刷新”')),
+                        );
+                      }
+                    },
+                    icon: const Icon(Icons.lock_open_outlined, size: 18),
+                    label: const Text('去授权“使用情况访问”'),
+                  )
+                else
+                  Row(children: [
+                    OutlinedButton.icon(
+                      onPressed: _scanningStorage ? null : _loadAppStorage,
+                      icon: const Icon(Icons.refresh, size: 18),
+                      label: Text(_scanningStorage ? '统计中…' : '刷新占用排行'),
+                    ),
+                  ]),
+                ..._appStorage.map((a) => Padding(
+                      padding: const EdgeInsets.only(top: 6),
+                      child: Row(
+                        children: [
+                          Expanded(child: Text('${a.label}  (${a.package})', overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12.5))),
+                          Text('${formatBytes(a.total)}（缓存 ${formatBytes(a.cache)}）',
+                              style: TextStyle(fontSize: 12, color: cs.onSurface.withValues(alpha: 0.75))),
+                        ],
+                      ),
+                    )),
+              ],
+            ),
+          ),
+        ],
       ],
     );
   }
