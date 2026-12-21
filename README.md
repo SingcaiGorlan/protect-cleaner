@@ -45,8 +45,19 @@
 | PowerShell 脚本 | `scripts/ProtectCleaner.ps1`（独立清理脚本，自动 UAC 提权）、`Scan-Similar.ps1`（同类组件扫描）、`Publish-Update.ps1`（发布端）。 |
 | 自动构建发布 | GitHub Actions：推 `v*` tag 或手动触发 → 构建驱动 + 界面 + CLI → 创建 Release → 更新 Pages 清单。 |
 | 发布网页 | `docs/index.html` 明日方舟风格发布终端（SLATE 深灰蓝 / PAPER 纸白双主题），实时读取清单渲染下载、SHA-256、更新日志。 |
-| 图标 | `assets/icon.svg` → `icon.ico`（16..256）/ `icon.png`，已嵌入 `ProtectCleaner.exe` 与 `pctl.exe`。 |
+| 图标 | 高对比琥珀黄底板 + 白盾 + 深色斜切带；`assets/icon.svg` → `icon.ico`（16..256）/ `icon.png`，已嵌入 `ProtectCleaner.exe`、`pctl.exe` 与网页 favicon。 |
 | Skill | `SKILL.md` + `references/`：清理方法论、已知家族、IOCTL 协议、CLI、界面与更新协议、无 VS 构建环境说明。 |
+
+## 清理管线（六步，界面与 CLI 共用）
+
+| 步骤 | 做什么 | 作用 / 说明 |
+| --- | --- | --- |
+| 01 扫描识别 | 读取服务与驱动，按已知家族、签名者、启动方式、路径分级 | 输出高危 / 关注 / 普通，避免误删系统组件 |
+| 02 停止服务 | `ControlService STOP` / `sc stop` | 停止用户态服务；停止失败通常意味着还有驱动保护 |
+| 03 结束进程 | 结束服务 PID 与安装目录下的关联/守护进程 | 内核驱动已加载时优先内核态终止（`ZwTerminateProcess`），否则用户态 `Process.Kill` |
+| 04 删除服务 | `Start=4` 禁用 → `DeleteService` / `sc delete` | 服务键残留时清理 `HKLM\SYSTEM\CurrentControlSet\Services\<名>` |
+| 05 删除文件 | 删除安装目录 / 驱动文件 | 被拒绝时 `takeown` + `icacls` 接管权限重试 |
+| 06 重启后清理 | `MoveFileEx(..., MOVEFILE_DELAY_UNTIL_REBOOT)` | 处理加载中的 `.sys` 等占用文件；复查并返回结果（CLI 退出码 3 = 需要重启） |
 
 ## 快速开始
 
@@ -64,7 +75,9 @@
 
 ### 命令行 `pctl`
 
-与界面同目录的 `pctl.exe`（管理员终端）：
+与界面同目录的 `pctl.exe`（管理员终端）——同一清理管线命令行化，支持 `--json` 与脚本退出码：
+
+![pctl CLI 演示](docs/cli.png)
 
 ```powershell
 pctl scan --high --running                        # 扫描（可 --json）

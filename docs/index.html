@@ -306,6 +306,25 @@
   footer .foot-links a { color: var(--dim); border-bottom: 1px solid transparent; }
   footer .foot-links a:hover { color: var(--amber2); border-bottom-color: var(--amber); }
 
+  /* ---------- operation flow ---------- */
+  .flow { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; margin-top: 16px; }
+  .flow-step {
+    position: relative; background: var(--panel); border: 1px solid var(--line); padding: 12px 12px 10px;
+    clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 0 100%);
+  }
+  .flow-step::before { content: ""; position: absolute; left: 0; top: 0; width: 3px; height: 100%; background: var(--amber); }
+  .flow-step .n { font-family: var(--font-mono); font-size: 11px; color: var(--amber2); letter-spacing: .1em; }
+  .flow-step .t { font-family: var(--font-cond); font-size: 14.5px; font-weight: 700; letter-spacing: .04em; margin: 3px 0 4px; color: var(--text); }
+  .flow-step .d { color: var(--dim); font-size: 11.5px; line-height: 1.55; }
+  .flow-arrow { display: none; }
+  .sub-block { margin-top: 22px; }
+  .sub-head { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+  .sub-head .bar { width: 4px; height: 18px; background: var(--amber); }
+  .sub-head .t { font-family: var(--font-cond); font-size: 16px; letter-spacing: .1em; font-weight: 700; }
+  .sub-head .s { font-size: 12.5px; color: var(--dim); }
+  @media (max-width: 1000px) { .flow { grid-template-columns: repeat(3, 1fr); } }
+  @media (max-width: 640px) { .flow { grid-template-columns: 1fr; } }
+
   @media (max-width: 900px) {
     .cards { grid-template-columns: 1fr; }
     .feed-grid { grid-template-columns: 1fr; }
@@ -382,17 +401,18 @@
     <div class="wrap">
       <div class="sec-head">
         <div class="sec-no">01</div>
-        <div class="sec-title">PREVIEW<small>真实界面录制：主界面 / Everything 经典浅色主题与实时过滤 / 选中高危 / 联网更新</small></div>
+        <div class="sec-title">PREVIEW<small>真实界面与 CLI 演示：扫描识别 / 即时过滤与主题 / 批量选中高危 / 清理管线 CLI / 联网更新</small></div>
         <div class="tag">DEMO.GIF</div>
       </div>
       <div class="demo-frame">
         <img src="demo.gif" alt="ProtectCleaner 演示动画：扫描、主题切换、实时过滤、选中高危、联网更新" loading="lazy" />
       </div>
       <div class="demo-cap">
-        <span><b>01</b> Fluent Dark 主界面 + 详情面板</span>
-        <span><b>02</b> Everything 经典浅色主题，搜索框即时过滤</span>
+        <span><b>01</b> 扫描识别 + 风险详情</span>
+        <span><b>02</b> 即时过滤 + Everything 浅色主题</span>
         <span><b>03</b> 一键选中全部高危项</span>
-        <span><b>04</b> 订阅清单发现新版本（SHA-256 校验）</span>
+        <span><b>04</b> CLI 清理管线 <code>pctl</code></span>
+        <span><b>05</b> 联网更新（清单 + SHA-256）</span>
       </div>
     </div>
   </section>
@@ -438,7 +458,7 @@
           <div class="ic">◆</div>
           <div class="en">KERNEL DRIVER</div>
           <div class="cn">Rust 编写的 WDM 驱动（无 WDK / 无 VS 构建）</div>
-          <p>内核态枚举与结束受保护进程（<code>ZwOpenProcess</code> / <code>ZwTerminateProcess</code>），设备 SDDL 仅限管理员与 SYSTEM，额外校验 <code>SeDebugPrivilege</code>。</p>
+          <p><b>作用：</b>当保护驱动拦截用户态句柄、任务管理器结束不掉进程时，由内核态 <code>ZwOpenProcess</code> / <code>ZwTerminateProcess</code> 直接终止。设备 SDDL 仅限管理员与 SYSTEM，并校验 <code>SeDebugPrivilege</code>。未加载时自动降级用户态。</p>
           <div class="stat"><span class="lbl">SIZE</span><span class="bar"><i style="width:14%"></i></span><span class="num">11K</span></div>
           <div class="stat"><span class="lbl">IOCTL</span><span class="bar"><i style="width:60%"></i></span><span class="num">3</span></div>
           <div class="stat"><span class="lbl">CRT DEPS</span><span class="bar"><i style="width:0%"></i></span><span class="num">0</span></div>
@@ -448,7 +468,7 @@
           <div class="ic">▲</div>
           <div class="en">EVENT BUS UI</div>
           <div class="cn">Everything 风格 WPF 终端</div>
-          <p>即时搜索过滤、密集可排序列表、键盘优先、右键菜单、状态栏统计；6 套主题（含 Everything 经典）与紧凑/舒适密度实时切换。</p>
+          <p><b>作用：</b>把“看不清、找不着、点不准”的排查变成即时操作——即时搜索过滤、密集可排序列表、键盘优先、右键菜单、详情面板与风险说明；6 套主题（含 Everything 经典）与紧凑/舒适密度实时切换。</p>
           <div class="stat"><span class="lbl">THEMES</span><span class="bar"><i style="width:86%"></i></span><span class="num">6</span></div>
           <div class="stat"><span class="lbl">SHORTCUT</span><span class="bar"><i style="width:72%"></i></span><span class="num">8</span></div>
           <div class="stat"><span class="lbl">DECOUPLE</span><span class="bar"><i style="width:95%"></i></span><span class="num">PUB/SUB</span></div>
@@ -458,10 +478,36 @@
           <div class="ic">✦</div>
           <div class="en">ONLINE UPDATE</div>
           <div class="cn">发布-订阅式清单源</div>
-          <p>客户端订阅清单地址与频道（stable / beta），比对版本后流式下载并校验 SHA-256，解压至 staging，退出后由脚本替换并重启。</p>
+          <p><b>作用：</b>装一次即可持续收到更新：客户端订阅清单地址与频道（stable / beta），比对版本后流式下载并校验 SHA-256，解压至 staging，退出后由脚本替换并重启。</p>
           <div class="stat"><span class="lbl">VERIFY</span><span class="bar"><i style="width:100%"></i></span><span class="num">SHA256</span></div>
           <div class="stat"><span class="lbl">FEED</span><span class="bar"><i style="width:65%"></i></span><span class="num">JSON</span></div>
           <div class="stat"><span class="lbl">CHANNEL</span><span class="bar"><i style="width:40%"></i></span><span class="num">2</span></div>
+        </div>
+      </div>
+
+      <div class="sub-block">
+        <div class="sub-head"><span class="bar"></span><span class="t">CLEAN PIPELINE</span><span class="s">清理流程（界面与 CLI 共用同一管线，每一步都有日志）</span></div>
+        <div class="flow">
+          <div class="flow-step"><div class="n">STEP 01</div><div class="t">扫描识别</div><div class="d">读取服务/驱动，按已知家族、签名者、启动方式、路径分级，输出高危 / 关注 / 普通</div></div>
+          <div class="flow-step"><div class="n">STEP 02</div><div class="t">停止服务</div><div class="d">ControlService STOP 停止用户态服务；停止失败说明仍有驱动保护，继续后续步骤</div></div>
+          <div class="flow-step"><div class="n">STEP 03</div><div class="t">结束进程</div><div class="d">结束服务 PID 与安装目录下的关联/守护进程；内核驱动已加载时优先内核态终止</div></div>
+          <div class="flow-step"><div class="n">STEP 04</div><div class="t">删除服务</div><div class="d">Start=4 禁用 → DeleteService / sc delete；仍残留则清理服务注册表项</div></div>
+          <div class="flow-step"><div class="n">STEP 05</div><div class="t">删除文件</div><div class="d">删除安装目录；被拒绝时 takeown + icacls 接管权限重试，并清理残留注册表键</div></div>
+          <div class="flow-step"><div class="n">STEP 06</div><div class="t">重启后清理</div><div class="d">加载中的 .sys 等用 MoveFileEx 计划重启删除；复查结果并提示退出码 / 需重启</div></div>
+        </div>
+      </div>
+
+      <div class="sub-block">
+        <div class="sub-head"><span class="bar"></span><span class="t">CLI / PCTL.EXE</span><span class="s">同一管线命令行化：可 --json 输出、脚本退出码（0/1/2/3/10），适合批量与自动化</span></div>
+        <div class="demo-frame">
+          <img src="cli.png" alt="pctl 命令行演示：pctl scan --high 与 pctl clean 清理管线输出" loading="lazy" />
+        </div>
+        <div class="demo-cap">
+          <span><b>scan</b> 识别高危组件</span>
+          <span><b>clean</b> 六步清理管线</span>
+          <span><b>driver</b> 内核驱动状态/安装</span>
+          <span><b>update</b> 联网更新</span>
+          <span><b>export</b> 导出 CSV</span>
         </div>
       </div>
     </div>

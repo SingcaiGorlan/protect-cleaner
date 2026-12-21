@@ -1,23 +1,24 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
-  <!-- ProtectCleaner icon: clipped slate tile + white shield + amber slash -->
+  <!-- ProtectCleaner icon v2: high-contrast amber tile + white shield + dark slash -->
   <defs>
     <linearGradient id="tile" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#2C3442"/>
-      <stop offset="1" stop-color="#11151B"/>
+      <stop offset="0" stop-color="#FFD54A"/>
+      <stop offset="1" stop-color="#FFAF00"/>
     </linearGradient>
     <linearGradient id="shield" x1="0" y1="0" x2="0.6" y2="1">
       <stop offset="0" stop-color="#FFFFFF"/>
-      <stop offset="1" stop-color="#C9D2DE"/>
+      <stop offset="1" stop-color="#E9EEF4"/>
     </linearGradient>
   </defs>
 
-  <polygon points="40,40 392,40 472,120 472,472 120,472 40,392"
-           fill="url(#tile)" stroke="#4D596B" stroke-width="12" stroke-linejoin="miter"/>
-  <line x1="392" y1="40" x2="472" y2="120" stroke="#FFC400" stroke-width="14"/>
+  <polygon points="36,36 390,36 476,122 476,476 122,476 36,390"
+           fill="url(#tile)" stroke="#0F1319" stroke-width="22" stroke-linejoin="miter"/>
+  <line x1="352" y1="62" x2="446" y2="156" stroke="#0F1319" stroke-width="14"/>
 
-  <polygon points="148,132 364,132 364,282 256,408 148,282"
-           fill="url(#shield)" stroke="#8D99AA" stroke-width="10" stroke-linejoin="miter"/>
+  <polygon points="256,96 396,150 396,286 256,416 116,286 116,150"
+           fill="url(#shield)" stroke="#0F1319" stroke-width="18" stroke-linejoin="miter"/>
 
-  <line x1="104" y1="408" x2="408" y2="104" stroke="#11151B" stroke-width="56" stroke-linecap="square"/>
-  <line x1="104" y1="408" x2="408" y2="104" stroke="#FFC400" stroke-width="32" stroke-linecap="square"/>
+  <line x1="92" y1="420" x2="420" y2="92" stroke="#FFFFFF" stroke-width="74" stroke-linecap="square"/>
+  <line x1="92" y1="420" x2="420" y2="92" stroke="#0F1319" stroke-width="40" stroke-linecap="square"/>
+  <line x1="236" y1="276" x2="276" y2="236" stroke="#FFC400" stroke-width="18"/>
 </svg>
