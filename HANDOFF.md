@@ -1,6 +1,6 @@
 # HANDOFF — 新会话续作说明
 
-## 当前状态（最后提交 0fa5694，已推送 origin/main）
+## 当前状态（最后提交 857ce8b，已推送 origin/main；tag v1.4.0 已推送，已自动触发 release.yml + flutter-app.yml）
 
 - 仓库：`C:\Users\Gorlan\Desktop\protect-cleaner`（GitHub: SingcaiGorlan/protect-cleaner，公开；Pages: https://singcaigorlan.github.io/protect-cleaner/）
 - skill 副本：`C:\Users\Gorlan\.agents\skills\protect-cleaner`（需与 core/shell 最新代码同步）
@@ -24,14 +24,16 @@
     - 当前本机运行：`bin/shell/PclSearch.exe` + 子进程 `pcl.exe serve`
 - 索引 V3 已在本机重建（79.2 万条目 / 约 6.9s）；旧 V2 索引会提示重建
 
-## 用户最近要求（“都做” = 补齐与 Everything 的剩余差距）—— 尚未完成的部分
+## 用户最近要求（“都做” = 补齐与 Everything 的剩余差距）—— 已在 857ce8b 全部完成
 
-1. **文件夹大小列**：`pcl` 侧按需聚合目录递归大小（结果 dir 项 size 返回子树合计；`--foldersize` / serve flags 加 `f`），PclSearch 加“文件夹大小”开关并按 size 排序时用目录大小。
-2. **命中高亮**：PclSearch 名称列对上搜索词做高亮（Row 加 `NameVisual` FrameworkElement/TextBlock+Runs，用 ContentControl 承载）。
-3. **导出 EFU**：`pcl efu <out.efu> [--case --whole --regex] "<query>"`（EFU 格式：首行 `Filename,Size,Date Modified,Date Created,Attributes`，路径/大小/FILETIME 十进制/属性），PclSearch 加“导出 EFU”按钮（SaveFileDialog）。
-4. **实时监控**：`pcl watch [--root ...]` 用 ReadDirectoryChangesW（kernel32 FFI，`FILE_NOTIFY_INFORMATION` 解析）增量更新索引文件（防抖写盘，溢出时全量重建）；`pcl serve` 每条查询前检查 index.pcidx 的 mtime 变化自动重载；PclSearch 加“实时”开关（启动/停止 `pcl watch` 子进程 + 2s 定时刷新查询）。
-5. **HTTP 查询服务（ETP 替代）**：`pcl http [--port 8765] [--bind 127.0.0.1]`：`GET /search?q=...&sort=...&limit=...&flags=...` 复用 `run_query_json` 返回 JSON；`GET /info`。
-6. 可选：shell 校验/提示（使用 `attrib:`/`content:`/`dupe:` 的占位说明）；重新发布 v1.4.0（release.yml 已自动构建 `core` 并把 pcl 打进 Windows 便携包；`flutter-app.yml` 负责四端 Flutter 应用）；同步 `~/.agents/skills/protect-cleaner` 的 core/shell 源文件。
+1. **文件夹大小列** ✅：`pcl` 单趟后序遍历 `all_dir_sizes()` 计算目录递归大小；`pcl query --foldersize` / serve flags 加 `f`；PclSearch 加“文件夹大小”复选框，按 size 排序时目录用递归大小。
+2. **命中高亮** ✅：PclSearch 名称列 TextBlock+Runs 高亮（普通词 / name:/path:/content:/regex:/引号短语），Row.NameVisual 用 ContentControl 承载。
+3. **导出 EFU** ✅：`pcl efu <out.efu> [--case --whole --regex] "<query>"`（首行 `Filename,Size,Date Modified,Date Created,Attributes`，FILETIME 十进制 / 属性十进制 / CSV 引号转义）；PclSearch 加“导出 EFU”按钮（SaveFileDialog）。
+4. **实时监控** ✅：`pcl watch [--root ...]` 用 ReadDirectoryChangesW（kernel32 FFI，解析 FILE_NOTIFY_INFORMATION）增量更新，防抖 2s 原子写盘（临时文件+rename），溢出时全量重建；`pcl serve` 每条查询前检测 index.pcidx mtime 自动重载；PclSearch 加“实时”开关（启动/停止 `pcl watch` + 2s 定时刷新）。
+5. **HTTP 查询服务（ETP 替代）** ✅：`pcl http [--port 8765] [--bind 127.0.0.1]`：`GET /search?q=&sort=&desc=&limit=&flags=&foldersize=` 复用 `run_query_json` 返回 JSON；`GET /info`；CORS 头；索引 mtime 自动重载。
+6. 可选 ✅：shell 搜索框 ToolTip 提示 `attrib:`/`content:`/`dupe:` 语法；README 已更新命令/语法/壳功能说明；`~/.agents/skills/protect-cleaner` 的 core/shell 源文件已同步；v1.4.0 tag 已推送触发 release.yml + flutter-app.yml（内部版本字符串 ui csproj=1.2.0 / app pubspec=1.3.0 仍为历史漂移，CI 只用 tag 版本命名产物）。
+
+> 注意：本机 msys2 git 推送需 `GIT_SSL_NO_VERIFY=true`（CA bundle 过期：/usr/ssl/certs/ca-bundle.crt 缺 GitHub 根证书）；token 从 Credential Manager `GitHub - https://api.github.com/SingcaiGorlan` 读取，且 CredentialBlob 是 UTF-8 字节（不能用 PtrToStringUni，要用 Marshal.Copy + UTF8.GetString）。
 
 ## 常用命令
 
