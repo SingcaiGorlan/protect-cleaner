@@ -321,6 +321,16 @@ public partial class MainWindow : Window
         catch (Exception ex) { SetStatus("打开目录失败: " + ex.Message, ""); }
     }
 
+    private void OnChip(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button b)
+        {
+            SearchBox.Text = b.Tag as string ?? "";
+            SearchBox.Focus();
+            SearchBox.CaretIndex = SearchBox.Text.Length;
+        }
+    }
+
     private void OnGridDoubleClick(object sender, MouseButtonEventArgs e) => OpenRow(Selected);
     private void OnOpen(object sender, RoutedEventArgs e) => OpenRow(Selected);
     private void OnOpenFolder(object sender, RoutedEventArgs e) => OpenFolder(Selected);

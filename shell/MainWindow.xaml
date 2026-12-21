@@ -7,8 +7,37 @@
         Background="#0F1115" Foreground="#E6EAF2"
         FontFamily="Segoe UI Variable Text, Segoe UI, Microsoft YaHei UI" FontSize="13"
         Loaded="OnLoaded" Closing="OnClosing" PreviewKeyDown="OnPreviewKeyDown">
+    <Window.Resources>
+        <Style x:Key="ChipBtn" TargetType="Button">
+            <Setter Property="Background" Value="#1D222C" />
+            <Setter Property="Foreground" Value="#C9D2DE" />
+            <Setter Property="BorderBrush" Value="#2A3140" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Padding" Value="10,4" />
+            <Setter Property="Margin" Value="0,0,6,0" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="6" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#273140" />
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="#FFC400" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
     <Grid>
         <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
@@ -49,8 +78,20 @@
             </Grid>
         </Border>
 
+        <!-- quick filter chips -->
+        <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="12,6,12,0">
+            <Button Content="全部" Tag="" Click="OnChip" Style="{StaticResource ChipBtn}" />
+            <Button Content="文件" Tag="is:file" Click="OnChip" Style="{StaticResource ChipBtn}" />
+            <Button Content="目录" Tag="is:dir" Click="OnChip" Style="{StaticResource ChipBtn}" />
+            <Button Content="大文件 &gt; 100MB" Tag="is:file size:&gt;100MB" Click="OnChip" Style="{StaticResource ChipBtn}" />
+            <Button Content="今日修改" Tag="date:today" Click="OnChip" Style="{StaticResource ChipBtn}" />
+            <Button Content="日志 / 临时" Tag="ext:log;tmp;bak;old" Click="OnChip" Style="{StaticResource ChipBtn}" />
+            <Button Content="缓存目录" Tag="path:cache" Click="OnChip" Style="{StaticResource ChipBtn}" />
+            <Button Content="安装包" Tag="ext:msi;exe;zip;7z;iso size:>10MB" Click="OnChip" Style="{StaticResource ChipBtn}" />
+        </StackPanel>
+
         <!-- results -->
-        <DataGrid x:Name="Grid" Grid.Row="1" Margin="10,8,10,6"
+        <DataGrid x:Name="Grid" Grid.Row="2" Margin="10,8,10,6"
                   AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False"
                   CanUserSortColumns="True" Sorting="OnSorting"
                   SelectionMode="Single" SelectionUnit="FullRow" RowHeaderWidth="0"
@@ -135,7 +176,7 @@
         </DataGrid>
 
         <!-- status bar -->
-        <Border Grid.Row="2" Background="#161A22" BorderBrush="#2A3140" BorderThickness="0,1,0,0" Padding="12,6">
+        <Border Grid.Row="3" Background="#161A22" BorderBrush="#2A3140" BorderThickness="0,1,0,0" Padding="12,6">
             <Grid>
                 <TextBlock x:Name="StatsText" Text="正在连接 pcl 引擎…" Foreground="#9AA4B6" FontSize="12" />
                 <TextBlock x:Name="ElapsedText" HorizontalAlignment="Right" Foreground="#9AA4B6" FontSize="12" />

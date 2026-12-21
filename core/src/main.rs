@@ -505,6 +505,116 @@ fn json_escape(s: &str) -> String {
     out
 }
 
+
+// ------------------------------------------------------------------ 刀片：重复文件 / 空间 Top
+
+fn fnv1a64(data: &[u8], mut h: u64) -> u64 {
+    for b in data { h ^= *b as u64; h = h.wrapping_mul(0x100000001b3); }
+    h
+}
+
+fn file_sig(path: &str, size: u64) -> Option<u64> {
+    use std::io::{Read, Seek, SeekFrom};
+    let mut f = File::open(path).ok()?;
+    let mut h: u64 = 0xcbf29ce484222325 ^ size;
+    let mut buf = [0u8; 32768];
+    let n = f.read(&mut buf).ok()?;
+    h = fnv1a64(&buf[..n], h);
+    if size > 65536 {
+        if f.seek(SeekFrom::Start(size - 32768)).is_ok() {
+            if let Ok(n2) = f.read(&mut buf) { h = fnv1a64(&buf[..n2], h); }
+        }
+    }
+    Some(h)
+}
+
+fn cmd_dup(args: &[String]) {
+    let mut min_size: u64 = 1024 * 1024;
+    let mut limit: usize = 30;
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--min" if i + 1 < args.len() => { min_size = parse_size(&args[i + 1]).unwrap_or(min_size); i += 2; }
+            "--limit" | "-n" if i + 1 < args.len() => { limit = args[i + 1].parse().unwrap_or(limit); i += 2; }
+            _ => i += 1,
+        }
+    }
+    let idx = match load_index() { Ok(x) => x, Err(e) => { eprintln!("未找到索引: {}", e); std::process::exit(1); } };
+    let t0 = Instant::now();
+    let roots: Vec<&str> = idx.root.split(';').collect();
+    let full = |rel: &str| -> String {
+        if rel.len() > 1 && rel.as_bytes()[1] == b':' { rel.to_string() }
+        else { format!("{}{}{}", roots.first().copied().unwrap_or("").trim_end_matches(['\\', '/']), std::path::MAIN_SEPARATOR, rel) }
+    };
+    // 1) 按大小分组，只有同大小 >=2 的才计算指纹
+    let mut by_size: std::collections::HashMap<u64, Vec<&Entry>> = std::collections::HashMap::new();
+    for e in idx.entries.iter().filter(|e| !e.is_dir && e.size >= min_size) {
+        by_size.entry(e.size).or_default().push(e);
+    }
+    // 2) 指纹分组
+    let mut groups: Vec<(u64, Vec<String>)> = Vec::new();
+    for (size, list) in by_size.into_iter().filter(|(_, v)| v.len() >= 2) {
+        let mut by_sig: std::collections::HashMap<u64, Vec<String>> = std::collections::HashMap::new();
+        for e in &list {
+            let p = full(&e.rel);
+            if let Some(sig) = file_sig(&p, size) {
+                by_sig.entry(sig).or_default().push(p);
+            }
+        }
+        for (_, files) in by_sig.into_iter().filter(|(_, v)| v.len() >= 2) {
+            groups.push((size, files));
+        }
+    }
+    groups.sort_by(|a, b| (b.0 * (b.1.len() as u64 - 1)).cmp(&(a.0 * (a.1.len() as u64 - 1))));
+    let total_wasted: u64 = groups.iter().map(|(sz, f)| sz * (f.len() as u64 - 1)).sum();
+    println!("{:>10}  {:>4}  {:>10}  重复文件组（按可节省空间排序）", "大小", "份数", "可节省");
+    println!("{}", "-".repeat(90));
+    for (size, files) in groups.iter().take(limit) {
+        println!("{:>10}  {:>4}  {:>10}  {}", human_size(*size), files.len(), human_size(size * (files.len() as u64 - 1)), files[0]);
+        for f in files.iter().skip(1).take(4) { println!("{:>28}{}", "", f); }
+        if files.len() > 5 { println!("{:>28}… 其余 {} 个", "", files.len() - 5); }
+    }
+    println!("{}", "-".repeat(90));
+    println!("共 {} 组重复（≥ {}），可节省 {}，耗时 {:.1} ms", groups.len(), human_size(min_size), human_size(total_wasted), t0.elapsed().as_secs_f64() * 1000.0);
+}
+
+fn cmd_space(args: &[String]) {
+    let mut limit: usize = 15;
+    let mut depth: usize = 2;
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--limit" | "-n" if i + 1 < args.len() => { limit = args[i + 1].parse().unwrap_or(limit); i += 2; }
+            "--depth" | "-d" if i + 1 < args.len() => { depth = args[i + 1].parse().unwrap_or(depth); i += 2; }
+            _ => i += 1,
+        }
+    }
+    let idx = match load_index() { Ok(x) => x, Err(e) => { eprintln!("未找到索引: {}", e); std::process::exit(1); } };
+    let t0 = Instant::now();
+    let mut agg: std::collections::HashMap<String, (u64, u64)> = std::collections::HashMap::new();
+    let mut total: u64 = 0;
+    for e in idx.entries.iter().filter(|e| !e.is_dir) {
+        total += e.size;
+        let parts: Vec<&str> = e.rel.split(['\\', '/']).collect();
+        if parts.len() < 2 { continue; }
+        let n = depth.min(parts.len() - 1).max(1);
+        let key = parts[..n].join("\\");
+        let a = agg.entry(key).or_insert((0, 0));
+        a.0 += e.size;
+        a.1 += 1;
+    }
+    let mut list: Vec<(String, u64, u64)> = agg.into_iter().map(|(k, (s, c))| (k, s, c)).collect();
+    list.sort_by(|a, b| b.1.cmp(&a.1));
+    println!("{:>10}  {:>8}  {:>6}  目录（按大小聚合，深度 {}）", "大小", "占比", "文件数", depth);
+    println!("{}", "-".repeat(90));
+    for (k, s, c) in list.iter().take(limit) {
+        let pct = if total > 0 { s * 100 / total } else { 0 };
+        println!("{:>10}  {:>7}%  {:>6}  {}", human_size(*s), pct, c, k);
+    }
+    println!("{}", "-".repeat(90));
+    println!("索引文件合计 {}，聚合耗时 {:.1} ms", human_size(total), t0.elapsed().as_secs_f64() * 1000.0);
+}
+
 // ------------------------------------------------------------------ main
 
 fn usage() {
@@ -514,6 +624,8 @@ fn usage() {
     println!("  pcl query \"<表达式>\" [--sort size|name|date|path] [--desc] [--limit N] [--json] [--stats]");
     println!("  pcl info                                      显示索引统计");
     println!("  pcl serve                                     常驻查询服务（stdin 每行: sort<TAB>desc<TAB>limit<TAB>query，stdout 返回 JSON 行）");
+    println!("  pcl dup [--min <大小>] [--limit N]            查找重复文件（大小 + 首尾 32KB 指纹）");
+    println!("  pcl space [--limit N] [--depth D]             目录空间占用 Top（按索引聚合，默认深度 2）");
     println!("  pcl help | --version\n");
     println!("查询语法示例:");
     println!("  ext:log;tmp           扩展名过滤        size:>100MB     大小过滤（> < >= <= .. 区间）");
@@ -542,6 +654,8 @@ fn main() {
         "query" => cmd_query(&args[1..]),
         "info" => cmd_info(),
         "serve" => cmd_serve(),
+        "dup" => cmd_dup(&args[1..]),
+        "space" => cmd_space(&args[1..]),
         other => { eprintln!("未知命令: {}（用 pcl help 查看用法）", other); std::process::exit(2); }
     }
 }
