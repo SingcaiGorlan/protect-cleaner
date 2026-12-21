@@ -59,6 +59,22 @@
 | 05 删除文件 | 删除安装目录 / 驱动文件 | 被拒绝时 `takeown` + `icacls` 接管权限重试 |
 | 06 重启后清理 | `MoveFileEx(..., MOVEFILE_DELAY_UNTIL_REBOOT)` | 处理加载中的 `.sys` 等占用文件；复查并返回结果（CLI 退出码 3 = 需要重启） |
 
+## 核心引擎 `pcl`（Everything 式文件索引与查询，Rust）
+
+`core/` 是零第三方依赖的 Rust 核心（输出单个原生二进制 `pcl.exe`，约 437 KB）：并行遍历建立文件索引（大小/修改时间/类型，跳过符号链接与重解析点）并持久化，随后用 Everything 风格语法毫秒级查询。
+
+```powershell
+pcl index --root C:\                 # 建索引（本机实测：C:\ 79 万条目 / 656K 文件 / 97.6GB，17.4s，8 线程）
+pcl query "ext:log size:>50MB" --sort size --desc --limit 10
+pcl query "name:*.dll size:>100MB" --sort size --desc --json
+pcl query "name:report date:week !temp" --stats
+pcl info
+```
+
+查询语法：普通词（名称/路径包含 AND）、`!词`/`-词` 排除、`ext:log;tmp`、`size:>100MB` / `size:10MB..1GB`、`name:`、`path:`（支持 `*` `?` 通配）、`date:today|week|month|>YYYY-MM-DD`、`is:file|dir`、`--sort size|name|date|path`、`--desc`、`--limit N`、`--json`、`--stats`。
+
+实测（本机，索引 790,743 条目）：查询返回 **65–165 ms**（含读取 106MB 索引文件），索引建立 3.15s（用户目录 35 万条目）/ 17.4s（全盘 79 万条目）。`pcl.exe` 会随 Windows 便携包一起发布。
+
 ## 下载与平台支持
 
 从[发布页](https://singcaigorlan.github.io/protect-cleaner/)或 [Releases](https://github.com/SingcaiGorlan/protect-cleaner/releases/latest) 下载。每次发版由 GitHub Actions 自动产出：
@@ -153,6 +169,7 @@ protect-cleaner/
 ├── assets/                      # 图标源文件与生成脚本（svg / ico / png）
 ├── bin/                         # 本地构建产物（.gitignore 忽略）
 ├── cli/                         # Windows 命令行接口 pctl（含清理命令）
+├── core/                        # Rust 核心：pcl 文件索引 + Everything 式查询引擎（零依赖）
 ├── installer/                   # Windows 安装版（WinForms 安装器：安装/卸载/静默参数）
 ├── platforms/harmony/           # HarmonyOS 说明（PWA / DevEco 套壳）
 ├── docs/rules/rules.json        # 规则包（在线热更新：厂商关键字 + 平台垃圾目录规则）

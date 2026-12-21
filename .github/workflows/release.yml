@@ -108,6 +108,12 @@ jobs:
         shell: pwsh
         run: ./driver/build.ps1
 
+      - name: Build core CLI pcl (Rust indexer + query engine)
+        shell: pwsh
+        run: |
+          cargo build --release --manifest-path core\Cargo.toml --target x86_64-pc-windows-gnu
+          Get-Item core\target\x86_64-pc-windows-gnu\release\pcl.exe | Select-Object FullName, Length
+
       - name: Publish UI + CLI, package portable + installer + manifest
         shell: pwsh
         run: |

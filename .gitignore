@@ -27,3 +27,4 @@ dist/
 /app/macos/Flutter/ephemeral/
 /app/android/.gradle/
 /app/android/local.properties
+/core/target/

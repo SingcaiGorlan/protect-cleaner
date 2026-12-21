@@ -61,6 +61,10 @@ if (-not (Test-Path (Join-Path $uiDir 'ProtectCleaner.exe'))) {
     throw "未找到 $uiDir\ProtectCleaner.exe，请先构建或去掉 -SkipBuild"
 }
 
+# 将 Rust 核心 CLI（pcl.exe：文件索引 + Everything 式查询）一并打入便携包
+$pclExe = Join-Path $root 'core\target\x86_64-pc-windows-gnu\release\pcl.exe'
+if (Test-Path $pclExe) { Copy-Item -LiteralPath $pclExe -Destination (Join-Path $uiDir 'pcl.exe') -Force }
+
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 $zipName = "ProtectCleaner-$Version-win-x64.zip"
 $zipPath = Join-Path $OutDir $zipName
