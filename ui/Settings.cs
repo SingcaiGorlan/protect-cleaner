@@ -32,8 +32,14 @@ public static class SettingsStore
             if (File.Exists(FilePath))
             {
                 var settings = JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(FilePath)) ?? new AppSettings();
-                if (string.IsNullOrWhiteSpace(settings.UpdateFeedUrl))
+                var feed = (settings.UpdateFeedUrl ?? "").Trim();
+                if (string.IsNullOrEmpty(feed) ||
+                    feed.Equals("https://github.com/SingcaiGorlan/protect-cleaner", StringComparison.OrdinalIgnoreCase) ||
+                    feed.Equals("https://github.com/SingcaiGorlan/protect-cleaner/", StringComparison.OrdinalIgnoreCase))
+                {
+                    // empty or an accidentally pasted repo page instead of the manifest URL
                     settings.UpdateFeedUrl = UpdateService.DefaultFeedUrl;
+                }
                 if (string.IsNullOrWhiteSpace(settings.UpdateChannel))
                     settings.UpdateChannel = "stable";
                 return settings;
