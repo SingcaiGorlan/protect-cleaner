@@ -2,22 +2,22 @@
   "schema": 1,
   "channels": {
     "stable": {
-      "version": "1.2.1",
-      "released": "2026-12-21T04:22:27Z",
-      "notes": "ProtectCleaner v1.2.1\n- Android 新增原生风险扫描：无障碍服务、设备管理器、悬浮窗权限、安装未知应用、已知厂商应用（Kotlin MethodChannel，需 QUERY_ALL_PACKAGES）\n- Android 风险项处置：打开对应系统设置页（无障碍/悬浮窗/安装未知应用/应用详情）\n- Android 垃圾清理增强：授予【所有文件访问】后可清理其他应用 Android/data/*/cache、code_cache 与相册缩略图；界面新增授权引导条\n- 其他平台（Windows/macOS/Linux）同步为 v1.2.1 构建",
+      "version": "1.2.2",
+      "released": "2026-12-21T05:11:48Z",
+      "notes": "ProtectCleaner v1.2.2\n- 新增【工具箱】Tab：清理统计（持久化历史）、大文件清理（桌面主目录 / Android 共享存储）、Android 残留安装包清理、应用占用排行（使用情况访问）\n- Android 原生增强：系统安全检查（ADB 调试 / 开发者选项 / Root 环境）、已卸载应用残留数据清理、app storage 统计\n- Android 风险处理支持跳转开发者选项；垃圾清理统计写入历史\n- 全平台同步构建",
       "assets": [
         {
           "rid": "win-x64",
-          "file": "ProtectCleaner-1.2.1-win-x64.zip",
-          "url": "https://github.com/SingcaiGorlan/protect-cleaner/releases/download/v1.2.1/ProtectCleaner-1.2.1-win-x64.zip",
-          "sha256": "11f28d85dd68d5c75f6506b44758dce0f72d89418b02e80af94b4032fa0180f7",
-          "size": 412739
+          "file": "ProtectCleaner-1.2.2-win-x64.zip",
+          "url": "https://github.com/SingcaiGorlan/protect-cleaner/releases/download/v1.2.2/ProtectCleaner-1.2.2-win-x64.zip",
+          "sha256": "79c0f351dae11c8b67450f797e7ec83bf5e6144a456b252eb44833fd20d2ec5c",
+          "size": 412703
         },
         {
           "rid": "win-x64-setup",
-          "file": "ProtectCleaner-Setup-1.2.1-win-x64.exe",
-          "url": "https://github.com/SingcaiGorlan/protect-cleaner/releases/download/v1.2.1/ProtectCleaner-Setup-1.2.1-win-x64.exe",
-          "sha256": "aebb132f4ad8f0c1d6451c88ff02efe6448e501c6051b06103e8081755024dad",
+          "file": "ProtectCleaner-Setup-1.2.2-win-x64.exe",
+          "url": "https://github.com/SingcaiGorlan/protect-cleaner/releases/download/v1.2.2/ProtectCleaner-Setup-1.2.2-win-x64.exe",
+          "sha256": "9bc6373cff815145f326ace0d5764ec9664c9a92eb9ae36fb5e5c6b308ce4530",
           "size": 107531397
         }
       ]
