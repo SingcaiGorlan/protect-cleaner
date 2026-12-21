@@ -2,23 +2,23 @@
   "schema": 1,
   "channels": {
     "stable": {
-      "version": "1.1.1",
-      "released": "2026-12-21T02:48:26Z",
-      "notes": "ProtectCleaner v1.1.1\n- 发布网页 CHANGELOG 改为读取 GitHub Releases 全量历史并展示各版本说明与资产下载\n- 全平台下载区、PWA 支持与跨平台打包（Windows 安装版/便携版、macOS、Linux、Android）\n- Windows: Setup EXE 安装版 + 便携 ZIP；macOS: dmg/tar.gz；Linux: deb/rpm/AppImage/tar.gz；Android: APK",
+      "version": "1.2.0",
+      "released": "2026-12-21T03:49:23Z",
+      "notes": "ProtectCleaner v1.2.0\n- 新增 Flutter 跨平台应用（Windows / macOS / Linux / Android 同一套代码）：本机风险项检测 + 垃圾清理\n- Windows 风险项调用 pctl.exe（服务/驱动/已知自保护组件）；macOS 检测 launchd 启动项/守护进程并可隔离；Linux 检测 autostart + systemd 已启用服务并可隔离/禁用\n- 垃圾清理按平台扫描缓存/临时/日志/回收站（安全目录、跳过符号链接、二次确认）\n- UI：Material 3 双主题（深色/浅色 + 琥珀强调），风险检测 / 垃圾清理双 Tab\n- 原 Windows 原生版（WPF + 内核驱动 + Setup 安装版）与 macOS/Linux/Android 资产继续提供\n- 新增 pctl serve 局域网 API（可选）",
       "assets": [
         {
           "rid": "win-x64",
-          "file": "ProtectCleaner-1.1.1-win-x64.zip",
-          "url": "https://github.com/SingcaiGorlan/protect-cleaner/releases/download/v1.1.1/ProtectCleaner-1.1.1-win-x64.zip",
-          "sha256": "26aaa790a24a1a4377a06493e91fba5fdea3e86363a7234d67d7dffe8b6a013c",
-          "size": 398983
+          "file": "ProtectCleaner-1.2.0-win-x64.zip",
+          "url": "https://github.com/SingcaiGorlan/protect-cleaner/releases/download/v1.2.0/ProtectCleaner-1.2.0-win-x64.zip",
+          "sha256": "d3772f821349f092168d0a24a23ba1a5ed115e5886ba2276a198d14c54686f11",
+          "size": 412734
         },
         {
           "rid": "win-x64-setup",
-          "file": "ProtectCleaner-Setup-1.1.1-win-x64.exe",
-          "url": "https://github.com/SingcaiGorlan/protect-cleaner/releases/download/v1.1.1/ProtectCleaner-Setup-1.1.1-win-x64.exe",
-          "sha256": "faf2c0f3beceda5b990841734d94a63ae2b4c2f44f47e5b7f28f0594fd15a01f",
-          "size": 107515013
+          "file": "ProtectCleaner-Setup-1.2.0-win-x64.exe",
+          "url": "https://github.com/SingcaiGorlan/protect-cleaner/releases/download/v1.2.0/ProtectCleaner-Setup-1.2.0-win-x64.exe",
+          "sha256": "718571c865ee5113f0de289c64f00c449c2277f128a489bd18ccc3b4b8c2e276",
+          "size": 107531397
         }
       ]
     }
