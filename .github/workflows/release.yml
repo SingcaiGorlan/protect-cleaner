@@ -44,6 +44,15 @@ jobs:
           IN_CHANNEL: ${{ inputs.channel }}
           IN_NOTES: ${{ inputs.notes }}
         run: |
+          [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+          $OutputEncoding = [Text.UTF8Encoding]::new($false)
+          function Add-Env([string]$name, [string]$value) {
+            [IO.File]::AppendAllText($env:GITHUB_ENV, "$name=$value`n", (New-Object Text.UTF8Encoding($false)))
+          }
+          function Add-EnvMulti([string]$name, [string]$value) {
+            $delim = "__EOF_" + [Guid]::NewGuid().ToString("N") + "__"
+            [IO.File]::AppendAllText($env:GITHUB_ENV, "$name<<$delim`n$value`n$delim`n", (New-Object Text.UTF8Encoding($false)))
+          }
           if ($env:EVENT_NAME -eq 'push') {
             $version = $env:REF_NAME.TrimStart('v')
             $channel = 'stable'
@@ -65,11 +74,9 @@ jobs:
           - 发布-订阅事件总线 + 联网更新（清单源 + SHA-256 校验）
           "@
           }
-          "VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
-          "CHANNEL=$channel" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
-          "NOTES<<__NOTES_EOF__" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
-          $notes | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
-          "__NOTES_EOF__" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          Add-Env 'VERSION' $version
+          Add-Env 'CHANNEL' $channel
+          Add-EnvMulti 'NOTES' $notes
           Write-Host "version=$version channel=$channel"
 
       - name: Setup .NET 10
@@ -82,13 +89,16 @@ jobs:
         with:
           msystem: MINGW64
           update: false
+          path-type: inherit
           install: mingw-w64-x86_64-gcc
 
-      - name: Add mingw to PATH
+      - name: Verify mingw toolchain on PATH
         shell: pwsh
         run: |
-          "C:\msys64\mingw64\bin" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
-          & 'C:\msys64\mingw64\bin\gcc.exe' --version | Select-Object -First 1
+          $gcc = (Get-Command gcc.exe -ErrorAction SilentlyContinue)
+          if (-not $gcc) { throw 'gcc.exe not found on PATH after MSYS2 setup' }
+          Write-Host "gcc: $($gcc.Source)"
+          & gcc --version | Select-Object -First 1
 
       - name: Add Rust GNU target
         shell: pwsh
@@ -99,7 +109,7 @@ jobs:
 
       - name: Build kernel driver (Rust, no VS / no WDK)
         shell: pwsh
-        run: ./driver/build.ps1 -MingwBin 'C:\msys64\mingw64\bin'
+        run: ./driver/build.ps1
 
       - name: Publish UI + CLI and package update
         shell: pwsh
