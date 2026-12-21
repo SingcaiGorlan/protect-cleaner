@@ -310,6 +310,12 @@
   footer .foot-links a { color: var(--dim); border-bottom: 1px solid transparent; }
   footer .foot-links a:hover { color: var(--amber2); border-bottom-color: var(--amber); }
 
+  /* ---------- changelog extras ---------- */
+  .rel-latest { display: inline-block; margin-top: 6px; font-family: var(--font-mono); font-size: 10px; font-weight: 700; color: var(--on-amber); background: var(--amber); padding: 2px 7px; letter-spacing: .08em; }
+  .rel-assets { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+  .rel-asset { font-family: var(--font-mono); font-size: 11px; color: var(--dim); border: 1px solid var(--line2); padding: 3px 8px; background: var(--panel2); }
+  .rel-asset:hover { color: var(--amber2); border-color: var(--amber); }
+
   /* ---------- platform downloads ---------- */
   .dl-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 10px; }
   .dl-card {
@@ -668,7 +674,7 @@ powershell -File scripts\Publish-Update.ps1 -Version 1.0.1 -Channel stable -Base
     }
   };
 
-  var state = { manifest: null, channel: "stable" };
+  var state = { manifest: null, channel: "stable", releases: null };
 
   // -------- theme toggle (slate dark <-> paper light), persisted --------
   (function initTheme() {
@@ -757,38 +763,98 @@ powershell -File scripts\Publish-Update.ps1 -Version 1.0.1 -Channel stable -Base
     else { dl.href = "#download"; dl.textContent = "▼ 尚无构建资产"; }
     rel.href = "https://github.com/" + REPO + "/releases/tag/v" + ver;
 
-    // changelog: current manifest + known baseline entry
-    var list = $("releaseList");
-    list.innerHTML = "";
-    var entry = buildRelease(ver, ch.released, state.channel, ch.notes, asset);
-    list.appendChild(entry);
-    if (ver !== "1.0.0") {
-      list.appendChild(buildRelease("1.0.0", "", "stable",
-        "- Rust 内核驱动 ProtectCleaner.sys（WDM/no_std，无 WDk/VS 构建）\n- Everything 风格 WPF 界面，6 套主题 + 紧凑/舒适密度\n- EventBus 发布-订阅事件总线；联网更新（清单 + SHA-256 校验）\n- PowerShell 清理脚本 + 同类组件扫描脚本", {}));
-    }
+    renderChangelog();
   }
 
-  function buildRelease(ver, released, channel, notes, asset) {
+  function shortAssetLabel(name) {
+    if (/Setup-.*win-x64\.exe$/i.test(name)) return "WIN 安装版";
+    if (/-win-x64\.zip$/i.test(name)) return "WIN 便携版";
+    if (/macos.*\.dmg$/i.test(name)) return "MAC DMG";
+    if (/macos.*\.tar\.gz$/i.test(name)) return "MAC tar.gz";
+    if (/linux.*\.AppImage$/i.test(name)) return "LNX AppImage";
+    if (/linux.*\.deb$/i.test(name)) return "LNX deb";
+    if (/linux.*\.rpm$/i.test(name)) return "LNX rpm";
+    if (/linux.*\.tar\.gz$/i.test(name)) return "LNX tar.gz";
+    if (/android\.apk$/i.test(name)) return "Android APK";
+    return name;
+  }
+
+  function renderChangelog() {
+    var list = $("releaseList");
+    if (!list) return;
+    var items = state.releases;
+    if (!items || !items.length) {
+      var ch = currentChannel();
+      if (!ch) return;
+      items = [{
+        version: ch.version, date: ch.released, channel: state.channel, notes: ch.notes, latest: true,
+        assets: (ch.assets || []).map(function (a) { return { name: a.file, size: a.size, url: a.url }; })
+      }];
+    }
+    list.innerHTML = "";
+    items.forEach(function (rel) { list.appendChild(buildRelease(rel)); });
+    var tag = $("changelogTag");
+    if (tag) tag.textContent = items.length + " RELEASES";
+  }
+
+  function buildRelease(rel) {
     var box = el("div", "release");
     var left = el("div");
-    left.appendChild(el("div", "rel-ver", "v" + ver));
+    left.appendChild(el("div", "rel-ver", "v" + rel.version));
+    if (rel.latest) left.appendChild(el("span", "rel-latest", "LATEST"));
     var meta = el("div", "rel-meta");
-    meta.appendChild(el("span", "rel-tag", channel.toUpperCase()));
-    meta.appendChild(document.createTextNode(fmtDate(released)));
-    if (asset && asset.size) { meta.appendChild(document.createElement("br")); meta.appendChild(document.createTextNode(fmtSize(asset.size) + " · win-x64")); }
+    meta.appendChild(el("span", "rel-tag", (rel.channel || "stable").toUpperCase()));
+    meta.appendChild(document.createTextNode(fmtDate(rel.date)));
+    if (rel.assets && rel.assets.length) {
+      meta.appendChild(document.createElement("br"));
+      meta.appendChild(document.createTextNode(rel.assets.length + " assets"));
+    }
     left.appendChild(meta);
 
     var body = el("div", "rel-body");
-    var title = el("h4", null, ver === "1.0.0" && !released ? "INITIAL RELEASE" : "RELEASE NOTES");
-    body.appendChild(title);
+    body.appendChild(el("h4", null, "RELEASE NOTES"));
     var ul = el("ul");
-    var lines = String(notes || "").split(/\r?\n/).map(function (s) { return s.replace(/^[\-\*•]\s*/, "").trim(); }).filter(Boolean);
+    var lines = String(rel.notes || "").split(/\r?\n/)
+      .map(function (x) { return x.replace(/^[\-\*•#]+\s*/, "").trim(); })
+      .filter(function (x) { return x && !/^ProtectCleaner v[\d.]+/i.test(x); });
     if (!lines.length) lines = ["（该版本暂无更新说明）"];
     lines.forEach(function (line) { ul.appendChild(el("li", null, line)); });
     body.appendChild(ul);
+    if (rel.assets && rel.assets.length) {
+      var chips = el("div", "rel-assets");
+      rel.assets.forEach(function (a) {
+        var link = el("a", "rel-asset", shortAssetLabel(a.name) + " · " + fmtSize(a.size));
+        link.href = a.url; link.target = "_blank"; link.rel = "noopener"; link.title = a.name;
+        chips.appendChild(link);
+      });
+      body.appendChild(chips);
+    }
     box.appendChild(left);
     box.appendChild(body);
     return box;
+  }
+
+  function loadReleases() {
+    fetch("https://api.github.com/repos/" + REPO + "/releases?per_page=30", { headers: { Accept: "application/vnd.github+json" } })
+      .then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
+      .then(function (arr) {
+        if (!Array.isArray(arr) || !arr.length) throw new Error("empty");
+        var items = [];
+        arr.forEach(function (r, idx) {
+          var ver = String(r.tag_name || "").replace(/^v/i, "");
+          if (!ver) return;
+          items.push({
+            version: ver,
+            date: r.published_at || r.created_at || "",
+            channel: r.prerelease ? "beta" : "stable",
+            notes: r.body || "",
+            latest: idx === 0,
+            assets: (r.assets || []).map(function (a) { return { name: a.name, size: a.size, url: a.browser_download_url }; }),
+          });
+        });
+        if (items.length) { state.releases = items; renderChangelog(); }
+      })
+      .catch(function () { /* keep manifest fallback */ });
   }
 
   function typeLine(text) {
@@ -854,6 +920,7 @@ powershell -File scripts\Publish-Update.ps1 -Version 1.0.1 -Channel stable -Base
 
   $("footYear").textContent = new Date().getFullYear();
   loadManifest();
+  loadReleases();
 
   // -------- PWA service worker --------
   if ("serviceWorker" in navigator) {
