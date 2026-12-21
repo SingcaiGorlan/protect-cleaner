@@ -19,7 +19,7 @@ use std::fs::{self, File};
 use std::io::{BufReader, BufWriter, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex};
-use std::time::{Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const MAGIC: &[u8; 8] = b"PCLIDX03";
 
@@ -181,23 +181,27 @@ fn build_index(roots: &[PathBuf], threads: usize) -> Index {
 fn save_index(idx: &Index) -> std::io::Result<()> {
     let p = index_path();
     if let Some(par) = p.parent() { fs::create_dir_all(par)?; }
-    let f = File::create(&p)?;
-    let mut w = BufWriter::new(f);
-    w.write_all(MAGIC)?;
-    w.write_all(&idx.built_at.to_le_bytes())?;
-    write_str(&mut w, &idx.root)?;
-    w.write_all(&(idx.entries.len() as u64).to_le_bytes())?;
-    for e in &idx.entries {
-        w.write_all(&[if e.is_dir { 1u8 } else { 0u8 }])?;
-        w.write_all(&e.size.to_le_bytes())?;
-        w.write_all(&e.mtime.to_le_bytes())?;
-        w.write_all(&e.ctime.to_le_bytes())?;
-        w.write_all(&e.atime.to_le_bytes())?;
-        w.write_all(&e.attrs.to_le_bytes())?;
-        write_str(&mut w, &e.rel)?;
+    // 先写临时文件再原子重命名，避免 serve/watch 读到半截索引
+    let tmp = p.with_extension("pcidx.tmp");
+    {
+        let f = File::create(&tmp)?;
+        let mut w = BufWriter::new(f);
+        w.write_all(MAGIC)?;
+        w.write_all(&idx.built_at.to_le_bytes())?;
+        write_str(&mut w, &idx.root)?;
+        w.write_all(&(idx.entries.len() as u64).to_le_bytes())?;
+        for e in &idx.entries {
+            w.write_all(&[if e.is_dir { 1u8 } else { 0u8 }])?;
+            w.write_all(&e.size.to_le_bytes())?;
+            w.write_all(&e.mtime.to_le_bytes())?;
+            w.write_all(&e.ctime.to_le_bytes())?;
+            w.write_all(&e.atime.to_le_bytes())?;
+            w.write_all(&e.attrs.to_le_bytes())?;
+            write_str(&mut w, &e.rel)?;
+        }
+        w.flush()?;
     }
-    w.flush()?;
-    Ok(())
+    fs::rename(&tmp, &p)
 }
 
 fn write_str<W: Write>(w: &mut W, s: &str) -> std::io::Result<()> {
@@ -1086,18 +1090,421 @@ fn cmd_junk(args: &[String]) {
     }
 }
 
+// ------------------------------------------------------------------ EFU 导出（Everything File List）
+
+fn csv_quote(s: &str) -> String {
+    if s.contains(',') || s.contains('"') || s.contains('\n') || s.contains('\r') {
+        format!("\"{}\"", s.replace('"', "\"\""))
+    } else {
+        s.to_string()
+    }
+}
+
+fn to_filetime(unix: u64) -> u64 {
+    (unix + 11_644_473_600).saturating_mul(10_000_000)
+}
+
+fn cmd_efu(args: &[String]) {
+    let mut out_path = String::new();
+    let mut force_case = false;
+    let mut force_whole = false;
+    let mut regex_all = false;
+    let mut expr_parts: Vec<String> = Vec::new();
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--case" => { force_case = true; i += 1; }
+            "--whole" => { force_whole = true; i += 1; }
+            "--regex" => { regex_all = true; i += 1; }
+            other => {
+                if out_path.is_empty() && !other.starts_with('-') { out_path = other.to_string(); }
+                else { expr_parts.push(other.to_string()); }
+                i += 1;
+            }
+        }
+    }
+    let expr = expr_parts.join(" ");
+    if out_path.is_empty() {
+        eprintln!("用法: pcl efu <out.efu> [--case --whole --regex] \"<查询表达式>\"");
+        std::process::exit(2);
+    }
+    let idx = match load_index() { Ok(x) => x, Err(e) => { eprintln!("未找到索引（先运行 pcl index）: {}", e); std::process::exit(1); } };
+    let q = parse_query(&expr, force_case, force_whole, regex_all);
+    let hits0: Vec<&Entry> = idx.entries.iter().filter(|e| entry_matches(e, &q, &idx.root)).collect();
+    let mut hits: Vec<&Entry> = apply_dupe(&idx, &q, hits0);
+    hits.sort_by(|a, b| a.rel.cmp(&b.rel));
+    let roots: Vec<&str> = idx.root.split(';').collect();
+    let full = |rel: &str| -> String {
+        if rel.len() > 1 && rel.as_bytes()[1] == b':' { rel.to_string() }
+        else { format!("{}{}{}", roots.first().copied().unwrap_or("").trim_end_matches(['\\', '/']), std::path::MAIN_SEPARATOR, rel) }
+    };
+    let f = match File::create(&out_path) { Ok(f) => f, Err(e) => { eprintln!("无法创建 {}: {}", out_path, e); std::process::exit(1); } };
+    let mut w = BufWriter::new(f);
+    if writeln!(w, "Filename,Size,Date Modified,Date Created,Attributes").is_err() { eprintln!("写入失败"); std::process::exit(1); }
+    for e in &hits {
+        let line = format!("{},{},{},{},{}", csv_quote(&full(&e.rel)), e.size, to_filetime(e.mtime), to_filetime(e.ctime), e.attrs);
+        if writeln!(w, "{}", line).is_err() { eprintln!("写入失败"); std::process::exit(1); }
+    }
+    let _ = w.flush();
+    println!("已导出 {} 项到 {}", hits.len(), out_path);
+}
+
+// ------------------------------------------------------------------ HTTP 查询服务（ETP 替代）
+
+fn http_url_decode(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out: Vec<u8> = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        match b[i] {
+            b'%' if i + 2 < b.len() => {
+                match std::str::from_utf8(&b[i + 1..i + 3]).ok().and_then(|h| u8::from_str_radix(h, 16).ok()) {
+                    Some(hex) => { out.push(hex); i += 3; }
+                    None => { out.push(b[i]); i += 1; }
+                }
+            }
+            b'+' => { out.push(b' '); i += 1; }
+            c => { out.push(c); i += 1; }
+        }
+    }
+    String::from_utf8_lossy(&out).to_string()
+}
+
+fn parse_params(query: &str) -> std::collections::HashMap<String, String> {
+    let mut m = std::collections::HashMap::new();
+    for pair in query.split('&') {
+        if let Some((k, v)) = pair.split_once('=') {
+            m.insert(k.to_string(), http_url_decode(v));
+        }
+    }
+    m
+}
+
+fn cmd_http(args: &[String]) {
+    let mut port: u16 = 8765;
+    let mut bind = "127.0.0.1".to_string();
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--port" | "-p" if i + 1 < args.len() => { port = args[i + 1].parse().unwrap_or(port); i += 2; }
+            "--bind" | "-b" if i + 1 < args.len() => { bind = args[i + 1].clone(); i += 2; }
+            _ => i += 1,
+        }
+    }
+    let path = index_path();
+    let mut idx = match load_index() { Ok(x) => x, Err(e) => { eprintln!("未找到索引（先运行 pcl index）: {}", e); std::process::exit(1); } };
+    let mut last_mtime = fs::metadata(&path).and_then(|m| m.modified()).ok();
+    let listener = match std::net::TcpListener::bind((bind.as_str(), port)) {
+        Ok(l) => l,
+        Err(e) => { eprintln!("监听失败: {}", e); std::process::exit(1); }
+    };
+    println!("pcl http 已启动: http://{}:{}/search?q=... （GET /search 与 /info，Ctrl+C 退出）", bind, port);
+    for stream in listener.incoming() {
+        let mut stream = match stream { Ok(s) => s, Err(_) => continue };
+        if let Ok(md) = fs::metadata(&path) {
+            if let Ok(mt) = md.modified() {
+                if last_mtime.map_or(true, |l| l != mt) {
+                    if let Ok(ix) = load_index() { idx = ix; }
+                    last_mtime = Some(mt);
+                }
+            }
+        }
+        let _ = stream.set_read_timeout(Some(Duration::from_secs(3)));
+        let mut req: Vec<u8> = Vec::new();
+        let mut tmp = [0u8; 4096];
+        loop {
+            match stream.read(&mut tmp) {
+                Ok(0) => break,
+                Ok(n) => {
+                    req.extend_from_slice(&tmp[..n]);
+                    if req.windows(4).any(|w| w == b"\r\n\r\n") || req.len() > 64 * 1024 { break; }
+                }
+                Err(_) => break,
+            }
+        }
+        let text = String::from_utf8_lossy(&req).to_string();
+        let first_line = text.lines().next().unwrap_or("");
+        let mut parts = first_line.split_whitespace();
+        let _method = parts.next().unwrap_or("");
+        let target = parts.next().unwrap_or("/");
+        let (path_part, query) = target.split_once('?').unwrap_or((target, ""));
+        let params = parse_params(query);
+        let body = match path_part {
+            "/search" | "/" => {
+                let q = params.get("q").cloned().unwrap_or_default();
+                let sort = params.get("sort").cloned().unwrap_or_else(|| "name".to_string());
+                let desc = params.get("desc").map(|s| s == "1" || s.eq_ignore_ascii_case("true")).unwrap_or(false);
+                let limit = params.get("limit").and_then(|s| s.parse::<usize>().ok()).unwrap_or(500);
+                let flags_str = params.get("flags").cloned().unwrap_or_default();
+                let foldersize = params.get("foldersize").map(|s| s == "1" || s.eq_ignore_ascii_case("true")).unwrap_or(false) || flags_str.contains('f');
+                let query_obj = parse_query(&q, flags_str.contains('c'), flags_str.contains('w'), flags_str.contains('r'));
+                run_query_json(&idx, &q, &sort, desc, limit, &query_obj, foldersize)
+            }
+            "/info" => format!("{{\"root\":\"{}\",\"indexCount\":{},\"builtAt\":{}}}", json_escape(&idx.root), idx.entries.len(), idx.built_at),
+            _ => "{\"error\":\"not found\"}".to_string(),
+        };
+        let resp = format!("HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", body.len(), body);
+        let _ = stream.write_all(resp.as_bytes());
+    }
+}
+
+// ------------------------------------------------------------------ 实时监控（Windows ReadDirectoryChangesW）
+
+#[cfg(windows)]
+const FILE_LIST_DIRECTORY: u32 = 0x0001;
+#[cfg(windows)]
+const FILE_SHARE_RWX: u32 = 0x1 | 0x2 | 0x4;
+#[cfg(windows)]
+const OPEN_EXISTING: u32 = 3;
+#[cfg(windows)]
+const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x02000000;
+#[cfg(windows)]
+const FILE_NOTIFY_FILTER: u32 = 0x1 | 0x2 | 0x4 | 0x8 | 0x10 | 0x40;
+#[cfg(windows)]
+const FILE_ACTION_ADDED: u32 = 0x1;
+#[cfg(windows)]
+const FILE_ACTION_REMOVED: u32 = 0x2;
+#[cfg(windows)]
+const FILE_ACTION_MODIFIED: u32 = 0x3;
+#[cfg(windows)]
+const FILE_ACTION_RENAMED_OLD_NAME: u32 = 0x4;
+#[cfg(windows)]
+const FILE_ACTION_RENAMED_NEW_NAME: u32 = 0x5;
+
+#[cfg(windows)]
+#[link(name = "kernel32")]
+extern "system" {
+    fn CreateFileW(lpFileName: *const u16, dwDesiredAccess: u32, dwShareMode: u32, lpSecurityAttributes: *mut u8,
+        dwCreationDisposition: u32, dwFlagsAndAttributes: u32, hTemplateFile: *mut u8) -> *mut u8;
+    fn ReadDirectoryChangesW(hDirectory: *mut u8, lpBuffer: *mut u8, nBufferLength: u32, bWatchSubtree: i32,
+        dwNotifyFilter: u32, lpBytesReturned: *mut u32, lpOverlapped: *mut u8, lpCompletionRoutine: *mut u8) -> i32;
+    fn CloseHandle(hObject: *mut u8) -> i32;
+    fn GetLastError() -> u32;
+}
+
+#[cfg(windows)]
+enum WatchEvent { Change { root: PathBuf, action: u32, rel: String }, Rebuild }
+
+#[cfg(windows)]
+fn parse_notifications(buf: &[u8]) -> Vec<(u32, String)> {
+    let mut out = Vec::new();
+    let mut off = 0usize;
+    loop {
+        if off + 12 > buf.len() { break; }
+        let next = u32::from_le_bytes([buf[off], buf[off + 1], buf[off + 2], buf[off + 3]]) as usize;
+        let action = u32::from_le_bytes([buf[off + 4], buf[off + 5], buf[off + 6], buf[off + 7]]);
+        let len = u32::from_le_bytes([buf[off + 8], buf[off + 9], buf[off + 10], buf[off + 11]]) as usize;
+        let data_start = off + 12;
+        let data_end = data_start + len.min(buf.len().saturating_sub(data_start));
+        let units: Vec<u16> = buf[data_start..data_end].chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+        out.push((action, String::from_utf16_lossy(&units)));
+        if next == 0 { break; }
+        off += next;
+    }
+    out
+}
+
+#[cfg(windows)]
+fn watch_join(root: &Path, rel: &str) -> PathBuf {
+    let mut p = root.to_path_buf();
+    for part in rel.split(['\\', '/']) { p.push(part); }
+    p
+}
+
+#[cfg(windows)]
+fn watch_entry(root: &Path, rel: &str) -> Option<Entry> {
+    let full = watch_join(root, rel);
+    let md = fs::symlink_metadata(&full).ok()?;
+    let is_dir = md.is_dir();
+    let size = if is_dir { 0 } else { md.len() };
+    let mtime = md.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map(|d| d.as_secs()).unwrap_or(0);
+    let ctime = md.created().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map(|d| d.as_secs()).unwrap_or(mtime);
+    let atime = md.accessed().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map(|d| d.as_secs()).unwrap_or(mtime);
+    use std::os::windows::fs::MetadataExt;
+    let attrs = md.file_attributes();
+    Some(Entry { rel: rel.to_string(), size, mtime, ctime, atime, is_dir, attrs })
+}
+
+#[cfg(windows)]
+fn watch_apply(idx: &mut Index, root: &Path, rel: &str, action: u32) {
+    match action {
+        FILE_ACTION_REMOVED | FILE_ACTION_RENAMED_OLD_NAME => {
+            idx.entries.retain(|e| e.rel != rel);
+        }
+        FILE_ACTION_ADDED | FILE_ACTION_RENAMED_NEW_NAME | FILE_ACTION_MODIFIED => {
+            if let Some(ent) = watch_entry(root, rel) {
+                if let Some(slot) = idx.entries.iter_mut().find(|e| e.rel == rel) { *slot = ent; }
+                else { idx.entries.push(ent); }
+            }
+        }
+        _ => {}
+    }
+}
+
+#[cfg(windows)]
+fn watch_thread(root: PathBuf, events: Arc<(Mutex<Vec<WatchEvent>>, Condvar)>) {
+    use std::os::windows::ffi::OsStrExt;
+    let wide: Vec<u16> = root.as_os_str().encode_wide().chain(Some(0)).collect();
+    let h = unsafe {
+        CreateFileW(wide.as_ptr(), FILE_LIST_DIRECTORY, FILE_SHARE_RWX, std::ptr::null_mut(),
+            OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, std::ptr::null_mut())
+    };
+    if h.is_null() || h == usize::MAX as *mut u8 {
+        eprintln!("watch: 无法打开目录 {}", root.display());
+        return;
+    }
+    let mut buf = vec![0u8; 64 * 1024];
+    loop {
+        let mut bytes: u32 = 0;
+        let ok = unsafe {
+            ReadDirectoryChangesW(h, buf.as_mut_ptr(), buf.len() as u32, 1, FILE_NOTIFY_FILTER, &mut bytes,
+                std::ptr::null_mut(), std::ptr::null_mut())
+        };
+        if ok == 0 {
+            let err = unsafe { GetLastError() };
+            if err == 0x26 { // ERROR_NOTIFY_ENUM_DIR：缓冲区溢出
+                let (lock, cvar) = &*events;
+                lock.lock().unwrap().push(WatchEvent::Rebuild);
+                cvar.notify_all();
+                continue;
+            }
+            break;
+        }
+        let recs = parse_notifications(&buf[..bytes as usize]);
+        if !recs.is_empty() {
+            let (lock, cvar) = &*events;
+            let mut g = lock.lock().unwrap();
+            for (action, rel) in recs {
+                if rel.is_empty() { continue; }
+                g.push(WatchEvent::Change { root: root.clone(), action, rel });
+            }
+            cvar.notify_all();
+        }
+    }
+    unsafe { CloseHandle(h); }
+}
+
+#[cfg(windows)]
+fn watch_impl(args: &[String]) {
+    let mut roots: Vec<PathBuf> = Vec::new();
+    let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).min(8);
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--root" | "-r" if i + 1 < args.len() => { roots.push(PathBuf::from(&args[i + 1])); i += 2; }
+            other => { if !other.starts_with('-') { roots.push(PathBuf::from(other)); } i += 1; }
+        }
+    }
+    if roots.is_empty() { roots.push(default_root()); }
+    roots = roots.into_iter().map(|r| {
+        let c = fs::canonicalize(&r).unwrap_or(r);
+        let s = c.to_string_lossy().to_string();
+        let s = s.strip_prefix(r"\\?\").unwrap_or(&s).to_string();
+        PathBuf::from(s)
+    }).collect();
+    let root_str = roots.iter().map(|r| r.to_string_lossy().to_string()).collect::<Vec<_>>().join(";");
+    let idx = match load_index() {
+        Ok(x) if x.root == root_str => x,
+        _ => {
+            println!("索引根不匹配或不存在，正在重建…");
+            let ix = build_index(&roots, threads);
+            if let Err(e) = save_index(&ix) { eprintln!("保存索引失败: {}", e); }
+            ix
+        }
+    };
+    let idx = Arc::new(Mutex::new(idx));
+    let events: Arc<(Mutex<Vec<WatchEvent>>, Condvar)> = Arc::new((Mutex::new(Vec::new()), Condvar::new()));
+    {
+        let idx = Arc::clone(&idx);
+        let events = Arc::clone(&events);
+        let roots_c = roots.clone();
+        std::thread::spawn(move || {
+            let mut last_change;
+            loop {
+                let batch: Vec<WatchEvent> = {
+                    let mut g = events.0.lock().unwrap();
+                    while g.is_empty() { g = events.1.wait(g).unwrap(); }
+                    std::mem::take(&mut *g)
+                };
+                last_change = Instant::now();
+                let mut rebuild = false;
+                {
+                    let mut ix = idx.lock().unwrap();
+                    for ev in &batch {
+                        match ev {
+                            WatchEvent::Change { root, action, rel } => watch_apply(&mut ix, root, rel, *action),
+                            WatchEvent::Rebuild => { rebuild = true; }
+                        }
+                    }
+                }
+                // 防抖：静默 2s 后写盘
+                loop {
+                    std::thread::sleep(Duration::from_millis(300));
+                    let extra: Vec<WatchEvent> = {
+                        let mut g = events.0.lock().unwrap();
+                        std::mem::take(&mut *g)
+                    };
+                    if !extra.is_empty() {
+                        last_change = Instant::now();
+                        let mut ix = idx.lock().unwrap();
+                        for ev in &extra {
+                            match ev {
+                                WatchEvent::Change { root, action, rel } => watch_apply(&mut ix, root, rel, *action),
+                                WatchEvent::Rebuild => { rebuild = true; }
+                            }
+                        }
+                        continue;
+                    }
+                    if last_change.elapsed() >= Duration::from_secs(2) { break; }
+                }
+                if rebuild {
+                    println!("检测到变更溢出，正在全量重建索引…");
+                    let newidx = build_index(&roots_c, threads);
+                    let mut ix = idx.lock().unwrap();
+                    *ix = newidx;
+                }
+                {
+                    let mut ix = idx.lock().unwrap();
+                    ix.entries.sort_by(|a, b| a.rel.cmp(&b.rel));
+                    ix.built_at = unix_now();
+                    match save_index(&ix) {
+                        Ok(_) => println!("索引已更新（{} 项）", ix.entries.len()),
+                        Err(e) => eprintln!("保存索引失败: {}", e),
+                    }
+                }
+            }
+        });
+    }
+    println!("实时监控已启动，监视: {}（Ctrl+C 退出）", roots.iter().map(|r| r.to_string_lossy().to_string()).collect::<Vec<_>>().join(", "));
+    for r in roots {
+        let events = Arc::clone(&events);
+        std::thread::spawn(move || watch_thread(r, events));
+    }
+    loop { std::thread::sleep(Duration::from_secs(3600)); }
+}
+
+fn cmd_watch(args: &[String]) {
+    #[cfg(windows)]
+    { watch_impl(args); }
+    #[cfg(not(windows))]
+    { eprintln!("watch 仅支持 Windows"); std::process::exit(2); }
+}
+
 // ------------------------------------------------------------------ main
 
 fn usage() {
     println!("pcl — ProtectCleaner core (Rust): 文件索引 + Everything 式查询\n");
     println!("用法:");
     println!("  pcl index [--root <目录>]... [--threads N]    建立/更新文件索引（默认当前盘用户主目录所在盘）");
-    println!("  pcl query \"<表达式>\" [--sort size|name|date|path] [--desc] [--limit N] [--json] [--stats]");
+    println!("  pcl query \"<表达式>\" [--sort size|name|date|path] [--desc] [--limit N] [--json] [--stats] [--foldersize]");
     println!("  pcl info                                      显示索引统计");
-    println!("  pcl serve                                     常驻查询服务（stdin 每行: sort<TAB>desc<TAB>limit<TAB>query，stdout 返回 JSON 行）");
+    println!("  pcl serve                                     常驻查询服务（stdin 每行: sort<TAB>desc<TAB>limit<TAB>flags(c/w/r/f)<TAB>query，stdout 返回 JSON 行）");
     println!("  pcl dup [--min <大小>] [--limit N]            查找重复文件（大小 + 首尾 32KB 指纹）");
     println!("  pcl space [--limit N] [--depth D]             目录空间占用 Top（按索引聚合，默认深度 2）");
     println!("  pcl junk [--clean] [--min <大小>]             垃圾清理（按索引匹配临时/缓存/日志/转储，--clean 才删除）");
+    println!("  pcl efu <out.efu> [--case --whole --regex] \"<查询>\"  导出 Everything 文件列表（EFU）");
+    println!("  pcl http [--port 8765] [--bind 127.0.0.1]     HTTP 查询服务（GET /search 与 /info）");
+    println!("  pcl watch [--root <目录>]...                  实时监控目录变化，增量更新索引");
     println!("  pcl help | --version\n");
     println!("查询语法示例:");
     println!("  ext:log;tmp           扩展名过滤        size:>100MB     大小过滤（> < >= <= .. 区间）");
@@ -1129,6 +1536,9 @@ fn main() {
         "dup" => cmd_dup(&args[1..]),
         "space" => cmd_space(&args[1..]),
         "junk" => cmd_junk(&args[1..]),
+        "efu" => cmd_efu(&args[1..]),
+        "http" => cmd_http(&args[1..]),
+        "watch" => cmd_watch(&args[1..]),
         other => { eprintln!("未知命令: {}（用 pcl help 查看用法）", other); std::process::exit(2); }
     }
 }
@@ -1157,12 +1567,31 @@ fn apply_dupe<'a>(idx: &Index, q: &Query, hits: Vec<&'a Entry>) -> Vec<&'a Entry
     hits.into_iter().filter(|e| { let c = counts.get(&e.size).copied().unwrap_or(0); if q.dupe_mode == 1 { c >= 2 } else { c <= 1 } }).collect()
 }
 
-fn run_query_json(idx: &Index, expr: &str, sort: &str, desc: bool, limit: usize, flags: &Query) -> String {
+// 单趟后序遍历计算所有目录的递归大小（entries 按 rel 升序，逆序遍历即子项先于父项）
+fn all_dir_sizes(idx: &Index) -> std::collections::HashMap<String, u64> {
+    let mut sizes: std::collections::HashMap<String, u64> = std::collections::HashMap::new();
+    for e in idx.entries.iter().rev() {
+        let size = if e.is_dir { *sizes.get(&e.rel).unwrap_or(&0) } else { e.size };
+        if let Some(pos) = e.rel.rfind(['\\', '/']) {
+            let parent = &e.rel[..pos];
+            if !parent.is_empty() {
+                *sizes.entry(parent.to_string()).or_insert(0) += size;
+            }
+        }
+    }
+    sizes
+}
+
+fn run_query_json(idx: &Index, _expr: &str, sort: &str, desc: bool, limit: usize, flags: &Query, foldersize: bool) -> String {
     let t0 = Instant::now();
+    let dir_sizes = if foldersize { all_dir_sizes(idx) } else { std::collections::HashMap::new() };
+    let size_of = |e: &Entry| -> u64 {
+        if e.is_dir { if foldersize { dir_sizes.get(&e.rel).copied().unwrap_or(0) } else { 0 } } else { e.size }
+    };
     let h0: Vec<&Entry> = idx.entries.iter().filter(|e| entry_matches(e, flags, &idx.root)).collect();
     let mut hits: Vec<&Entry> = apply_dupe(idx, flags, h0);
     match sort {
-        "size" => hits.sort_by(|a, b| a.size.cmp(&b.size).then_with(|| a.rel.cmp(&b.rel))),
+        "size" => hits.sort_by(|a, b| size_of(a).cmp(&size_of(b)).then_with(|| a.rel.cmp(&b.rel))),
         "date" => hits.sort_by(|a, b| a.mtime.cmp(&b.mtime).then_with(|| a.rel.cmp(&b.rel))),
         "path" => hits.sort_by(|a, b| a.rel.cmp(&b.rel)),
         _ => hits.sort_by(|a, b| {
@@ -1173,7 +1602,7 @@ fn run_query_json(idx: &Index, expr: &str, sort: &str, desc: bool, limit: usize,
     }
     if desc { hits.reverse(); }
     let total = hits.len();
-    let total_size: u64 = hits.iter().filter(|e| !e.is_dir).map(|e| e.size).sum();
+    let total_size: u64 = hits.iter().map(|e| size_of(e)).sum();
     if limit > 0 && hits.len() > limit { hits.truncate(limit); }
     let elapsed = t0.elapsed();
     let roots: Vec<&str> = idx.root.split(';').collect();
@@ -1191,8 +1620,9 @@ fn run_query_json(idx: &Index, expr: &str, sort: &str, desc: bool, limit: usize,
         let name = e.rel.rsplit(['\\', '/']).next().unwrap_or(&e.rel);
         let path = full(&e.rel);
         if i > 0 { out.push(','); }
+        let sz = if e.is_dir { size_of(e) } else { e.size };
         out.push_str(&format!("{{\"name\":\"{}\",\"path\":\"{}\",\"size\":{},\"mtime\":{},\"isDir\":{}}}",
-            json_escape(name), json_escape(&path), e.size, e.mtime, e.is_dir));
+            json_escape(name), json_escape(&path), sz, e.mtime, e.is_dir));
     }
     out.push_str("]}");
     out
@@ -1200,10 +1630,12 @@ fn run_query_json(idx: &Index, expr: &str, sort: &str, desc: bool, limit: usize,
 
 fn cmd_serve() {
     use std::io::{BufRead, Write};
-    let idx = match load_index() {
+    let path = index_path();
+    let mut idx = match load_index() {
         Ok(x) => x,
         Err(e) => { eprintln!("未找到索引: {}", e); std::process::exit(1); }
     };
+    let mut last_mtime = fs::metadata(&path).and_then(|m| m.modified()).ok();
     let stdin = std::io::stdin();
     let stdout = std::io::stdout();
     let mut out = std::io::BufWriter::new(stdout.lock());
@@ -1214,6 +1646,15 @@ fn cmd_serve() {
     for line in stdin.lock().lines() {
         let line = match line { Ok(l) => l, Err(_) => break };
         if line.trim().is_empty() { continue; }
+        // 实时监控：索引文件 mtime 变化则自动重载
+        if let Ok(md) = fs::metadata(&path) {
+            if let Ok(mt) = md.modified() {
+                if last_mtime.map_or(true, |l| l != mt) {
+                    if let Ok(ix) = load_index() { idx = ix; }
+                    last_mtime = Some(mt);
+                }
+            }
+        }
         let parts: Vec<&str> = line.splitn(5, '\t').collect();
         let (sort, desc, limit, parts_flags, expr): (&str, bool, usize, &str, &str) = match parts.len() {
             5 => (parts[0], parts[1] == "1", parts[2].parse::<usize>().unwrap_or(500), parts[3], parts[4]),
@@ -1222,7 +1663,7 @@ fn cmd_serve() {
             _ => ("name", false, 500usize, "", ""),
         };
         let q = parse_query(expr, parts_flags.contains('c'), parts_flags.contains('w'), parts_flags.contains('r'));
-        let resp = run_query_json(&idx, expr, sort, desc, limit, &q);
+        let resp = run_query_json(&idx, expr, sort, desc, limit, &q, parts_flags.contains('f'));
         let _ = writeln!(out, "{}", resp);
         let _ = out.flush();
     }
@@ -1294,6 +1735,7 @@ fn cmd_query(args: &[String]) {
     let mut force_case = false;
     let mut force_whole = false;
     let mut regex_all = false;
+    let mut foldersize = false;
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
@@ -1305,6 +1747,7 @@ fn cmd_query(args: &[String]) {
             "--case" => { force_case = true; i += 1; }
             "--whole" => { force_whole = true; i += 1; }
             "--regex" => { regex_all = true; i += 1; }
+            "--foldersize" => { foldersize = true; i += 1; }
             other => { if expr.is_empty() { expr = other.to_string(); } else { expr.push(' '); expr.push_str(other); } i += 1; }
         }
     }
@@ -1314,10 +1757,14 @@ fn cmd_query(args: &[String]) {
     };
     let t0 = Instant::now();
     let q = parse_query(&expr, force_case, force_whole, regex_all);
+    let dir_sizes = if foldersize { all_dir_sizes(&idx) } else { std::collections::HashMap::new() };
+    let size_of = |e: &Entry| -> u64 {
+        if e.is_dir { if foldersize { dir_sizes.get(&e.rel).copied().unwrap_or(0) } else { 0 } } else { e.size }
+    };
     let hits0: Vec<&Entry> = idx.entries.iter().filter(|e| entry_matches(e, &q, &idx.root)).collect();
     let mut hits: Vec<&Entry> = apply_dupe(&idx, &q, hits0);
     match sort.as_str() {
-        "size" => hits.sort_by(|a, b| a.size.cmp(&b.size).then_with(|| a.rel.cmp(&b.rel))),
+        "size" => hits.sort_by(|a, b| size_of(a).cmp(&size_of(b)).then_with(|| a.rel.cmp(&b.rel))),
         "date" => hits.sort_by(|a, b| a.mtime.cmp(&b.mtime).then_with(|| a.rel.cmp(&b.rel))),
         "path" => hits.sort_by(|a, b| a.rel.cmp(&b.rel)),
         _ => hits.sort_by(|a, b| {
@@ -1328,7 +1775,7 @@ fn cmd_query(args: &[String]) {
     }
     if desc { hits.reverse(); }
     let total_matches = hits.len();
-    let total_size: u64 = hits.iter().filter(|e| !e.is_dir).map(|e| e.size).sum();
+    let total_size: u64 = hits.iter().map(|e| size_of(e)).sum();
     if limit > 0 && hits.len() > limit { hits.truncate(limit); }
     let elapsed = t0.elapsed();
     let roots: Vec<&str> = idx.root.split(';').collect();
@@ -1343,7 +1790,7 @@ fn cmd_query(args: &[String]) {
             let comma = if i + 1 < hits.len() { "," } else { "" };
             println!("  {{\"name\":\"{}\",\"path\":\"{}\",\"size\":{},\"mtime\":{},\"isDir\":{}}}{}",
                 json_escape(e.rel.rsplit(['\\', '/']).next().unwrap_or(&e.rel)),
-                json_escape(&full(&e.rel)), e.size, e.mtime, e.is_dir, comma);
+                json_escape(&full(&e.rel)), size_of(e), e.mtime, e.is_dir, comma);
         }
         println!("]}}");
         return;
@@ -1354,7 +1801,7 @@ fn cmd_query(args: &[String]) {
         let name = e.rel.rsplit(['\\', '/']).next().unwrap_or(&e.rel);
         let path = full(&e.rel);
         let dir = path.strip_suffix(name).unwrap_or("").trim_end_matches(std::path::MAIN_SEPARATOR);
-        let size_s = if e.is_dir { "<DIR>".to_string() } else { human_size(e.size) };
+        let size_s = if e.is_dir { if foldersize { human_size(size_of(e)) } else { "<DIR>".to_string() } } else { human_size(e.size) };
         println!("{:>10}  {:<16}  {:<28}  {}", size_s, format_local_time(e.mtime), name, dir);
     }
     println!("{}", "-".repeat(100));

@@ -68,10 +68,14 @@ pcl index --root C:\                 # 建索引（本机实测：C:\ 79 万条�
 pcl query "ext:log size:>50MB" --sort size --desc --limit 10
 pcl query "name:*.dll size:>100MB" --sort size --desc --json
 pcl query "name:report date:week !temp" --stats
+pcl query "is:dir" --foldersize --sort size --desc   # 目录递归大小（结果目录 size 返回子树合计）
+pcl efu results.efu "ext:doc"                        # 导出 Everything 文件列表（EFU，可导入 Everything）
+pcl http --port 8765 --bind 127.0.0.1               # HTTP 查询服务（GET /search 与 /info，ETP 替代）
+pcl watch --root C:\                                 # 实时监控（ReadDirectoryChangesW），增量更新索引
 pcl info
 ```
 
-查询语法（对齐 Everything 核心）：空格 AND、`|` OR、`!`/`-` NOT、`( )`/`< >` 分组、`"带空格短语"`；`ext:log;tmp`、`size:>100MB`/`10MB..1GB`、`name:`、`path:`（全部支持 `*` `?` 通配）、`date:`/`dm:`、`dc:`（创建时间）、`da:`（访问时间）、`type:file|dir`、`len:`（文件名长度）、`empty:`（空文件）、`case:`（区分大小写）、`whole:`/`ww:`（全词）、`regex:pattern`（正则：`^ $ . * + ? {m,n} [] () | \d \w \s`）；CLI 选项 `--case` `--whole` `--regex`；PclSearch 工具栏有 **Aa / 全词 / 正则** 复选框，直接透传标志位。
+查询语法（对齐 Everything 核心）：空格 AND、`|` OR、`!`/`-` NOT、`( )`/`< >` 分组、`"带空格短语"`；`ext:log;tmp`、`size:>100MB`/`10MB..1GB`、`name:`、`path:`（全部支持 `*` `?` 通配）、`date:`/`dm:`、`dc:`（创建时间）、`da:`（访问时间）、`type:file|dir`、`len:`（文件名长度）、`empty:`（空文件）、`attrib:`（属性 R/H/S/A/D/C/E）、`content:`（文本子串，≤16MB 读前 2MB）、`dupe:`/`unique:`（按大小）、`case:`（区分大小写）、`whole:`/`ww:`（全词）、`regex:pattern`（正则：`^ $ . * + ? {m,n} [] () | \d \w \s`）；CLI 选项 `--case` `--whole` `--regex` `--foldersize`；PclSearch 工具栏有 **Aa / 全词 / 正则 / 文件夹大小 / 实时** 复选框与 **导出 EFU** 按钮，直接透传标志位。
 
 实测（本机，索引 790,743 条目）：查询返回 **65–165 ms**（含读取 106MB 索引文件），索引建立 3.15s（用户目录 35 万条目）/ 17.4s（全盘 79 万条目）。`pcl.exe` 会随 Windows 便携包一起发布。
 
@@ -81,6 +85,10 @@ pcl info
 
 - 顶部搜索框置顶、边打字边出结果（110ms 防抖，常驻 `pcl serve` 进程免重复加载索引）
 - 密集表格：名称 / 路径 / 大小 / 修改时间，列头点击排序（名称、大小、时间、路径），虚拟化支持大结果集（最多显示 1000 行）
+- **命中高亮**：名称列对搜索词（普通词 / `name:` / `path:` / `content:` / `regex:` / 引号短语）自动高亮（金黄加粗）
+- **文件夹大小**：勾选后目录项显示递归大小，并按目录大小参与 `size` 排序（`pcl --foldersize` / serve 标志位 `f`）
+- **实时**：勾选后启动 `pcl watch` 子进程（ReadDirectoryChangesW 增量更新索引），`pcl serve` 每次查询前检测索引 mtime 自动重载，壳内每 2 秒自动刷新
+- **导出 EFU**：把当前查询结果导出为 Everything 文件列表（`pcl efu`，SaveFileDialog），可导入 Everything 或其他工具
 - 键盘：输入即搜、↑↓ 移动选中（焦点仍在搜索框）、Enter 打开、Ctrl+Enter 打开所在文件夹、Ctrl+C 复制路径、Ctrl+L 聚焦搜索、Esc 清空、F5 重建索引 `pcl index C:\`
 - 快捷筛选按钮：全部 / 文件 / 目录 / 大文件>100MB / 今日修改 / 日志临时 / 缓存目录 / 安装包
 - 右键菜单：打开 / 打开所在文件夹 / 复制路径 / 复制文件名；状态栏显示匹配数、总大小、查询耗时与索引条目数

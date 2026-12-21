@@ -54,7 +54,8 @@
                     <Grid>
                         <TextBox x:Name="SearchBox" Background="Transparent" BorderThickness="0"
                                  Foreground="#F3F6FA" CaretBrush="#FFC400" FontSize="15"
-                                 TextChanged="OnSearchChanged" VerticalContentAlignment="Center" />
+                                 TextChanged="OnSearchChanged" VerticalContentAlignment="Center"
+                                 ToolTip="Everything 语法：ext:log size:>50MB name:*cache* date:week is:dir !tmp | attrib:H content:foo dupe: unique: regex: case: whole:" />
                         <TextBlock x:Name="Watermark" IsHitTestVisible="False"
                                    Foreground="#6F7A8C" FontSize="14" VerticalAlignment="Center"
                                    Text="搜索文件…（Everything 语法：ext:log size:&gt;50MB name:*cache* date:week is:dir !tmp）">
@@ -75,9 +76,12 @@
                     <CheckBox x:Name="CaseCheck" Content="Aa" ToolTip="区分大小写 (case:)" Foreground="#C9D2DE" VerticalAlignment="Center" Margin="0,0,8,0" Checked="OnOptionChanged" Unchecked="OnOptionChanged" />
                     <CheckBox x:Name="WholeCheck" Content="全词" ToolTip="全词匹配 (whole:)" Foreground="#C9D2DE" VerticalAlignment="Center" Margin="0,0,8,0" Checked="OnOptionChanged" Unchecked="OnOptionChanged" />
                     <CheckBox x:Name="RegexCheck" Content="正则" ToolTip="正则表达式 (regex)" Foreground="#C9D2DE" VerticalAlignment="Center" Margin="0,0,10,0" Checked="OnOptionChanged" Unchecked="OnOptionChanged" />
+                    <CheckBox x:Name="FolderSizeCheck" Content="文件夹大小" ToolTip="目录显示递归大小" Foreground="#C9D2DE" VerticalAlignment="Center" Margin="0,0,8,0" Checked="OnOptionChanged" Unchecked="OnOptionChanged" />
+                    <CheckBox x:Name="RealtimeCheck" Content="实时" ToolTip="实时监控目录变化 (pcl watch)" Foreground="#C9D2DE" VerticalAlignment="Center" Margin="0,0,10,0" Checked="OnRealtimeChanged" Unchecked="OnRealtimeChanged" />
                     <Button Content="空间 Top" Click="OnToolSpace" Style="{StaticResource ChipBtn}" VerticalAlignment="Center" />
                     <Button Content="重复文件" Click="OnToolDup" Style="{StaticResource ChipBtn}" VerticalAlignment="Center" />
                     <Button Content="垃圾清理" Click="OnToolJunk" Style="{StaticResource ChipBtn}" VerticalAlignment="Center" />
+                    <Button Content="导出 EFU" Click="OnExportEfu" Style="{StaticResource ChipBtn}" VerticalAlignment="Center" />
                     <Button Content="重建索引 (F5)" Click="OnReindex" Margin="10,0,0,0" Padding="12,6"
                             Background="#1D222C" Foreground="#E6EAF2" BorderBrush="#2A3140" />
                 </StackPanel>
@@ -153,7 +157,7 @@
                 <DataGridTemplateColumn Header="名称" Width="260" SortMemberPath="Name">
                     <DataGridTemplateColumn.CellTemplate>
                         <DataTemplate>
-                            <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                            <ContentControl Content="{Binding NameVisual}" Focusable="False" VerticalAlignment="Center" />
                         </DataTemplate>
                     </DataGridTemplateColumn.CellTemplate>
                 </DataGridTemplateColumn>

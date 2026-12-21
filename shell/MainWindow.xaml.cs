@@ -4,12 +4,15 @@ using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Data;
+using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Interop;
+using System.Windows.Media;
 using System.Windows.Threading;
 
 namespace PclShell;
@@ -24,6 +27,7 @@ public sealed class Row
     public bool IsDir { get; set; }
     public string SizeText { get; set; } = "";
     public string TimeText { get; set; } = "";
+    public object? NameVisual { get; set; }
 }
 
 public partial class MainWindow : Window
@@ -42,6 +46,9 @@ public partial class MainWindow : Window
     private string _indexRoot = "";
     private bool _ready;
     private bool _busy;
+    private bool _foldersize;
+    private Process? _watchProc;
+    private DispatcherTimer? _realtimeTimer;
 
     [DllImport("dwmapi.dll")]
     private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
@@ -72,6 +79,7 @@ public partial class MainWindow : Window
 
     private void OnClosing(object? s, System.ComponentModel.CancelEventArgs e)
     {
+        StopWatchProcess();
         try { if (_pcl is { HasExited: false }) _pcl.Kill(true); } catch { }
     }
 
@@ -190,6 +198,7 @@ public partial class MainWindow : Window
 
     private void OnOptionChanged(object sender, RoutedEventArgs e)
     {
+        _foldersize = FolderSizeCheck.IsChecked == true;
         if (IsLoaded) _ = RunQueryAsync();
     }
 
@@ -211,9 +220,10 @@ public partial class MainWindow : Window
             if (CaseCheck.IsChecked == true) flags += "c";
             if (WholeCheck.IsChecked == true) flags += "w";
             if (RegexCheck.IsChecked == true) flags += "r";
+            if (_foldersize) flags += "f";
             var line = $"{_sort}\t{(_desc ? "1" : "0")}\t{ShowLimit}\t{flags}\t{q}";
             var json = await QueryRawAsync(line);
-            Populate(json);
+            Populate(json, q);
         }
         catch (Exception ex)
         {
@@ -222,7 +232,7 @@ public partial class MainWindow : Window
         finally { _busy = false; }
     }
 
-    private void Populate(string json)
+    private void Populate(string json, string query)
     {
         try
         {
@@ -252,8 +262,9 @@ public partial class MainWindow : Window
                         Size = size,
                         Mtime = mtime,
                         IsDir = isDir,
-                        SizeText = isDir ? "<DIR>" : FormatSize(size),
+                        SizeText = isDir ? (_foldersize ? FormatSize(size) : "<DIR>") : FormatSize(size),
                         TimeText = mtime > 0 ? DateTimeOffset.FromUnixTimeSeconds(mtime).LocalDateTime.ToString("yyyy-MM-dd HH:mm") : "",
+                        NameVisual = BuildNameVisual(name, query),
                     });
                 }
             }
@@ -265,6 +276,94 @@ public partial class MainWindow : Window
         {
             SetStatus("解析结果失败: " + ex.Message, "");
         }
+    }
+
+    // ------------------------------------------------------------------ 命中高亮
+
+    private static List<string> ExtractTerms(string query)
+    {
+        var terms = new List<string>();
+        foreach (Match m in Regex.Matches(query, "\"([^\"]+)\""))
+        {
+            var v = m.Groups[1].Value.Trim();
+            if (v.Length > 0) terms.Add(v);
+        }
+        var rest = Regex.Replace(query, "\"[^\"]+\"", " ");
+        foreach (var tok in rest.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var t = tok.Trim('(', ')', '<', '>', '!', '-', '|');
+            if (t.Length == 0) continue;
+            if (t.Contains(':'))
+            {
+                var k = t[..t.IndexOf(':')].ToLowerInvariant();
+                if (k is "name" or "path" or "content" or "regex")
+                {
+                    var v = t[(t.IndexOf(':') + 1)..];
+                    if (v.Length > 0) terms.Add(v);
+                }
+                continue;
+            }
+            terms.Add(t);
+        }
+        return terms;
+    }
+
+    private static List<(string Text, bool Hi)> HighlightSegments(string name, string query)
+    {
+        var terms = ExtractTerms(query);
+        if (terms.Count == 0) return new() { (name, false) };
+        var lower = name.ToLowerInvariant();
+        var ranges = new List<(int Start, int Len)>();
+        foreach (var term in terms)
+        {
+            var tl = term.ToLowerInvariant();
+            if (tl.Length == 0) continue;
+            int idx = 0;
+            while ((idx = lower.IndexOf(tl, idx, StringComparison.Ordinal)) >= 0)
+            {
+                ranges.Add((idx, tl.Length));
+                idx += tl.Length;
+            }
+        }
+        if (ranges.Count == 0) return new() { (name, false) };
+        ranges.Sort((a, b) => a.Start.CompareTo(b.Start));
+        var merged = new List<(int Start, int Len)>();
+        foreach (var r in ranges)
+        {
+            if (merged.Count > 0 && r.Start <= merged[^1].Start + merged[^1].Len)
+            {
+                var last = merged[^1];
+                var end = Math.Max(last.Start + last.Len, r.Start + r.Len);
+                merged[^1] = (last.Start, end - last.Start);
+            }
+            else merged.Add(r);
+        }
+        var segments = new List<(string Text, bool Hi)>();
+        int pos = 0;
+        foreach (var m in merged)
+        {
+            if (m.Start > pos) segments.Add((name[pos..m.Start], false));
+            segments.Add((name[m.Start..(m.Start + m.Len)], true));
+            pos = m.Start + m.Len;
+        }
+        if (pos < name.Length) segments.Add((name[pos..], false));
+        return segments;
+    }
+
+    private static TextBlock BuildNameVisual(string name, string query)
+    {
+        var tb = new TextBlock { TextTrimming = TextTrimming.CharacterEllipsis };
+        foreach (var (text, hi) in HighlightSegments(name, query))
+        {
+            var run = new Run(text);
+            if (hi)
+            {
+                run.Foreground = new SolidColorBrush(Color.FromRgb(0xFF, 0xC4, 0x00));
+                run.FontWeight = FontWeights.Bold;
+            }
+            tb.Inlines.Add(run);
+        }
+        return tb;
     }
 
     private static string FormatSize(long n)
@@ -421,6 +520,109 @@ public partial class MainWindow : Window
         win.Content = g;
         win.Show();
         await RunPcl(args);
+    }
+
+    // ------------------------------------------------------------------ EFU 导出
+
+    private async void OnExportEfu(object sender, RoutedEventArgs e)
+    {
+        if (_pclPath is null) { SetStatus("未找到 pcl.exe", ""); return; }
+        var dlg = new Microsoft.Win32.SaveFileDialog
+        {
+            FileName = "pcl-results.efu",
+            Filter = "Everything 文件列表 (*.efu)|*.efu|所有文件 (*.*)|*.*",
+            DefaultExt = ".efu",
+        };
+        if (dlg.ShowDialog(this) != true) return;
+        var flags = "";
+        if (CaseCheck.IsChecked == true) flags += " --case";
+        if (WholeCheck.IsChecked == true) flags += " --whole";
+        if (RegexCheck.IsChecked == true) flags += " --regex";
+        var q = SearchBox.Text.Trim().Replace("\"", "\\\"");
+        SetStatus("正在导出 EFU…", "");
+        var outText = await RunPclOutputAsync($"efu \"{dlg.FileName}\"{flags} \"{q}\"");
+        SetStatus(outText.Length > 0 ? outText : $"已导出到 {dlg.FileName}", "");
+    }
+
+    private async Task<string> RunPclOutputAsync(string args)
+    {
+        if (_pclPath is null) return "未找到 pcl.exe";
+        try
+        {
+            var psi = new ProcessStartInfo(_pclPath, args)
+            {
+                WorkingDirectory = System.IO.Path.GetDirectoryName(_pclPath)!,
+                UseShellExecute = false, CreateNoWindow = true,
+                RedirectStandardOutput = true, RedirectStandardError = true,
+                StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8,
+            };
+            using var proc = Process.Start(psi);
+            if (proc is null) return "启动 pcl 失败";
+            var outTask = proc.StandardOutput.ReadToEndAsync();
+            var errTask = proc.StandardError.ReadToEndAsync();
+            await proc.WaitForExitAsync();
+            return ((await outTask) + (await errTask)).Trim();
+        }
+        catch (Exception ex) { return "运行失败: " + ex.Message; }
+    }
+
+    // ------------------------------------------------------------------ 实时监控
+
+    private async void OnRealtimeChanged(object sender, RoutedEventArgs e)
+    {
+        if (RealtimeCheck.IsChecked == true) await StartWatchAsync();
+        else StopWatch();
+    }
+
+    private async Task StartWatchAsync()
+    {
+        if (_pclPath is null) { SetStatus("未找到 pcl.exe", ""); RealtimeCheck.IsChecked = false; return; }
+        try
+        {
+            StopWatchProcess();
+            var psi = new ProcessStartInfo(_pclPath, "watch")
+            {
+                WorkingDirectory = System.IO.Path.GetDirectoryName(_pclPath)!,
+                UseShellExecute = false, CreateNoWindow = true,
+                RedirectStandardOutput = true, RedirectStandardError = true,
+                StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8,
+            };
+            var proc = Process.Start(psi);
+            _watchProc = proc;
+            if (proc is not null)
+            {
+                _ = Task.Run(async () => { try { while (await proc.StandardOutput.ReadLineAsync() is not null) { } } catch { } });
+                _ = Task.Run(async () => { try { while (await proc.StandardError.ReadLineAsync() is not null) { } } catch { } });
+            }
+            if (_realtimeTimer is null)
+            {
+                _realtimeTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
+                _realtimeTimer.Tick += async (_, _) =>
+                {
+                    if (RealtimeCheck.IsChecked == true && _ready) await RunQueryAsync();
+                };
+            }
+            _realtimeTimer.Start();
+            SetStatus("实时监控已启动（pcl watch + 每 2 秒自动刷新）", "");
+        }
+        catch (Exception ex)
+        {
+            SetStatus("启动实时监控失败: " + ex.Message, "");
+            RealtimeCheck.IsChecked = false;
+        }
+    }
+
+    private void StopWatch()
+    {
+        _realtimeTimer?.Stop();
+        StopWatchProcess();
+        SetStatus("实时监控已停止", "");
+    }
+
+    private void StopWatchProcess()
+    {
+        try { if (_watchProc is { HasExited: false }) _watchProc.Kill(true); } catch { }
+        _watchProc = null;
     }
 
     // ------------------------------------------------------------------ keys
