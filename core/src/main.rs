@@ -21,7 +21,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
-const MAGIC: &[u8; 8] = b"PCLIDX02";
+const MAGIC: &[u8; 8] = b"PCLIDX03";
 
 #[derive(Clone)]
 struct Entry {
@@ -31,6 +31,7 @@ struct Entry {
     ctime: u64,
     atime: u64,
     is_dir: bool,
+    attrs: u32,
 }
 
 struct Index {
@@ -138,7 +139,11 @@ fn build_index(roots: &[PathBuf], threads: usize) -> Index {
                             let ctime = md.created().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map(|d| d.as_secs()).unwrap_or(mtime);
                             let atime = md.accessed().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map(|d| d.as_secs()).unwrap_or(mtime);
                             let size = if is_dir { 0 } else { md.len() };
-                            local.push(Entry { rel, size, mtime, ctime, atime, is_dir });
+                            #[cfg(windows)]
+                            let attrs = { use std::os::windows::fs::MetadataExt; md.file_attributes() };
+                            #[cfg(not(windows))]
+                            let attrs = if is_dir { 0x10u32 } else { 0u32 };
+                            local.push(Entry { rel, size, mtime, ctime, atime, is_dir, attrs });
                             if is_dir { subdirs.push(p); }
                         }
                     }
@@ -188,6 +193,7 @@ fn save_index(idx: &Index) -> std::io::Result<()> {
         w.write_all(&e.mtime.to_le_bytes())?;
         w.write_all(&e.ctime.to_le_bytes())?;
         w.write_all(&e.atime.to_le_bytes())?;
+        w.write_all(&e.attrs.to_le_bytes())?;
         write_str(&mut w, &e.rel)?;
     }
     w.flush()?;
@@ -236,8 +242,11 @@ fn load_index() -> std::io::Result<Index> {
         let ctime = u64::from_le_bytes(s8);
         r.read_exact(&mut s8)?;
         let atime = u64::from_le_bytes(s8);
+        let mut a4 = [0u8; 4];
+        r.read_exact(&mut a4)?;
+        let attrs = u32::from_le_bytes(a4);
         let rel = read_str(&mut r)?;
-        entries.push(Entry { rel, size, mtime, ctime, atime, is_dir: t[0] == 1 });
+        entries.push(Entry { rel, size, mtime, ctime, atime, is_dir: t[0] == 1, attrs });
     }
     Ok(Index { root, built_at, entries })
 }
@@ -415,7 +424,7 @@ fn regex_search(nodes: &[RNode], text: &str) -> bool {
 }
 
 #[derive(Clone)]
-enum TermKind { Text, Name, Path, Ext, Size, DateM, DateC, DateA, IsFile, IsDir, Len, Empty, Regex }
+enum TermKind { Text, Name, Path, Ext, Size, DateM, DateC, DateA, IsFile, IsDir, Len, Empty, Regex, Attrib, Content, Dupe, Unique }
 
 #[derive(Clone)]
 struct Term {
@@ -434,6 +443,7 @@ struct Query {
     root: Expr,
     case_sensitive: bool,
     whole_word: bool,
+    dupe_mode: i8, // 0 none, 1 dupe only, 2 unique only
 }
 
 fn parse_size(s: &str) -> Option<u64> {
@@ -585,6 +595,7 @@ impl QParser {
         let low = raw.to_lowercase();
         if low == "case:" { self.case_sensitive = true; return Expr::And(vec![]); }
         if low == "whole:" || low == "ww:" { self.whole_word = true; return Expr::And(vec![]); }
+        if low == "dupe:" || low == "unique:" { return Expr::And(vec![]); }
         let t = |kind, text: String, min, max| Expr::Term(Term { kind, text, min, max, nodes: Vec::new() });
         if low.starts_with("regex:") {
             let pat = raw[6..].to_string();
@@ -618,6 +629,8 @@ impl QParser {
                 "folders" => return t(TermKind::IsDir, String::new(), 0, 0),
                 "len" => { if let Some((lo, hi)) = parse_range(v, |x| x.trim().parse::<u64>().ok()) { return t(TermKind::Len, String::new(), lo, hi); } }
                 "empty" => return t(TermKind::Empty, String::new(), 0, 0),
+                "attrib" | "attributes" => return t(TermKind::Attrib, v.to_string(), 0, 0),
+                "content" => return t(TermKind::Content, v.to_string(), 0, 0),
                 _ => {}
             }
         }
@@ -635,12 +648,17 @@ fn parse_query(text: &str, force_case: bool, force_whole: bool, regex_all: bool)
         let root = if pat2.is_empty() { Expr::And(vec![]) } else {
             Expr::Term(Term { kind: TermKind::Regex, text: pat2, min: 0, max: 0, nodes })
         };
-        return Query { root, case_sensitive: pre_case, whole_word: pre_whole };
+        return Query { root, case_sensitive: pre_case, whole_word: pre_whole, dupe_mode: 0 };
+    }
+    let mut dupe_mode: i8 = 0;
+    for t in text.split_whitespace() {
+        if t.eq_ignore_ascii_case("dupe:") { dupe_mode = 1; }
+        if t.eq_ignore_ascii_case("unique:") { dupe_mode = 2; }
     }
     let toks = tokenize(text);
     let mut p = QParser { toks, i: 0, case_sensitive: pre_case, whole_word: pre_whole };
     let root = p.parse_or();
-    Query { root, case_sensitive: p.case_sensitive, whole_word: p.whole_word }
+    Query { root, case_sensitive: p.case_sensitive, whole_word: p.whole_word, dupe_mode }
 }
 
 fn wildcard_match(pat: &str, text: &str) -> bool {
@@ -683,6 +701,43 @@ struct Ev<'a> {
     rel_l: String,
     case_sensitive: bool,
     whole: bool,
+    root: &'a str,
+}
+
+impl<'a> Ev<'a> {
+    fn full_path(&self) -> String {
+        if self.rel_o.len() > 1 && self.rel_o.as_bytes()[1] == b':' { self.rel_o.to_string() }
+        else { format!("{}{}{}", self.root.trim_end_matches(['\\', '/']), std::path::MAIN_SEPARATOR, self.rel_o) }
+    }
+}
+
+fn attrib_match(attrs: u32, spec: &str) -> bool {
+    for ch in spec.chars() {
+        let bit = match ch.to_ascii_uppercase() {
+            'R' => 0x1,
+            'H' => 0x2,
+            'S' => 0x4,
+            'D' => 0x10,
+            'A' => 0x20,
+            'C' => 0x800,
+            'E' => 0x4000,
+            'I' => 0x2000,
+            _ => continue,
+        };
+        if attrs & bit == 0 { return false; }
+    }
+    true
+}
+
+fn content_match(path: &str, needle_raw: &str, case_sensitive: bool) -> bool {
+    let f = match File::open(path) { Ok(f) => f, Err(_) => return false };
+    use std::io::Read as _;
+    let mut buf = vec![0u8; 2 * 1024 * 1024];
+    let mut r = std::io::BufReader::new(f);
+    let n = r.read(&mut buf).unwrap_or(0);
+    let text = String::from_utf8_lossy(&buf[..n]).to_string();
+    let (hay, needle) = if case_sensitive { (text, needle_raw.to_string()) } else { (text.to_lowercase(), needle_raw.to_lowercase()) };
+    hay.contains(&needle)
 }
 
 fn text_hit(pat_raw: &str, hay_o: &str, hay_l: &str, case_sensitive: bool, whole: bool) -> bool {
@@ -736,10 +791,16 @@ fn eval_term(t: &Term, ev: &Ev) -> bool {
                 regex_search(&t.nodes, &ev.name_l) || regex_search(&t.nodes, &ev.rel_l)
             }
         }
+        TermKind::Attrib => attrib_match(e.attrs, &t.text),
+        TermKind::Content => {
+            if e.is_dir || e.size == 0 || e.size > 16 * 1024 * 1024 { return false; }
+            content_match(&ev.full_path(), &t.text, ev.case_sensitive)
+        }
+        TermKind::Dupe | TermKind::Unique => true,
     }
 }
 
-fn entry_matches(e: &Entry, q: &Query) -> bool {
+fn entry_matches(e: &Entry, q: &Query, root: &str) -> bool {
     let name_o = e.rel.rsplit(['\\', '/']).next().unwrap_or(&e.rel);
     let name_l = if q.case_sensitive { String::new() } else { name_o.to_lowercase() };
     let rel_l = if q.case_sensitive { String::new() } else { e.rel.to_lowercase() };
@@ -751,6 +812,7 @@ fn entry_matches(e: &Entry, q: &Query) -> bool {
         rel_l,
         case_sensitive: q.case_sensitive,
         whole: q.whole_word,
+        root,
     };
     eval(&q.root, &ev)
 }
@@ -1088,6 +1150,13 @@ fn default_root() -> PathBuf {
     { p }
 }
 
+fn apply_dupe(idx: &Index, q: &Query, hits: Vec<&Entry>) -> Vec<&Entry> {
+    if q.dupe_mode == 0 { return hits; }
+    let mut counts: std::collections::HashMap<u64, u32> = std::collections::HashMap::new();
+    for e in idx.entries.iter().filter(|e| !e.is_dir && e.size > 0) { *counts.entry(e.size).or_insert(0) += 1; }
+    hits.into_iter().filter(|e| { let c = counts.get(&e.size).copied().unwrap_or(0); if q.dupe_mode == 1 { c >= 2 } else { c <= 1 } }).collect()
+}
+
 fn run_query_json(idx: &Index, expr: &str, sort: &str, desc: bool, limit: usize, flags: &Query) -> String {
     let t0 = Instant::now();
     let mut hits: Vec<&Entry> = idx.entries.iter().filter(|e| entry_matches(e, flags)).collect();
@@ -1244,7 +1313,8 @@ fn cmd_query(args: &[String]) {
     };
     let t0 = Instant::now();
     let q = parse_query(&expr, force_case, force_whole, regex_all);
-    let mut hits: Vec<&Entry> = idx.entries.iter().filter(|e| entry_matches(e, &q)).collect();
+    let hits0: Vec<&Entry> = idx.entries.iter().filter(|e| entry_matches(e, &q, &idx.root)).collect();
+    let mut hits: Vec<&Entry> = apply_dupe(&idx, &q, hits0);
     match sort.as_str() {
         "size" => hits.sort_by(|a, b| a.size.cmp(&b.size).then_with(|| a.rel.cmp(&b.rel))),
         "date" => hits.sort_by(|a, b| a.mtime.cmp(&b.mtime).then_with(|| a.rel.cmp(&b.rel))),
