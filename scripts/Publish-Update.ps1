@@ -76,8 +76,8 @@ $base = $BaseUrl.TrimEnd('/')
 $url = $base + '/' + $zipName
 $released = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
 
-$assets = New-Object System.Collections.Generic.List[object]
-$assets.Add([pscustomobject]@{ rid = 'win-x64'; file = $zipName; url = $url; sha256 = $hash; size = $size })
+$assets = @()
+$assets += [pscustomobject]@{ rid = 'win-x64'; file = $zipName; url = $url; sha256 = $hash; size = $size }
 
 # ---- 安装版（Setup EXE，内嵌便携 zip 负载） ----
 $setupName = "ProtectCleaner-Setup-$Version-win-x64.exe"
@@ -97,7 +97,7 @@ if (Test-Path $setupPath) {
     Write-Host "[4/5] 计算 SHA-256（安装版） ..."
     $setupHash = (Get-FileHash -LiteralPath $setupPath -Algorithm SHA256).Hash.ToLowerInvariant()
     $setupSize = (Get-Item -LiteralPath $setupPath).Length
-    $assets.Add([pscustomobject]@{ rid = 'win-x64-setup'; file = $setupName; url = ($base + '/' + $setupName); sha256 = $setupHash; size = $setupSize })
+    $assets += [pscustomobject]@{ rid = 'win-x64-setup'; file = $setupName; url = ($base + '/' + $setupName); sha256 = $setupHash; size = $setupSize }
 }
 
 $manifestPath = Join-Path $OutDir 'update-manifest.json'
