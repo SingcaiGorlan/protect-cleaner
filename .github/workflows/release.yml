@@ -292,7 +292,7 @@ jobs:
           tar -C pkg -czf "dist/ProtectCleaner-$VERSION-macos-universal.tar.gz" pctl pctl-x64 pctl-arm64 README.txt
           # build dmg via a properly sized read-write image (hdiutil -srcfolder can under-size on CI)
           rm -f tmp.dmg /tmp/pcmnt; mkdir -p /tmp/pcmnt
-          hdiutil create -ov -fs HFS+ -format UDRW -size 800m -volname "ProtectCleaner" tmp.dmg
+          hdiutil create -ov -fs HFS+ -size 800m -volname "ProtectCleaner" tmp.dmg
           hdiutil attach tmp.dmg -mountpoint /tmp/pcmnt -nobrowse -quiet
           cp -R pkg/. /tmp/pcmnt/
           sync
