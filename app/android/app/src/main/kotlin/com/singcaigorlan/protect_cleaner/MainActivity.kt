@@ -336,6 +336,7 @@ class MainActivity : FlutterActivity() {
             // leftover data dirs of uninstalled apps
             val orphans = ArrayList<String>()
             try {
+                val pm = packageManager
                 val installed = pm.getInstalledApplications(0).map { it.packageName }.toHashSet()
                 val dataDir = File(ext, "Android/data")
                 val children = dataDir.listFiles()
