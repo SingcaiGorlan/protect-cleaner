@@ -1,0 +1,10 @@
+# build outputs
+/bin/
+/ui/bin/
+/ui/obj/
+/driver/target/
+/driver/ntoskrnl.a
+*.pdb
+*.user
+.vs/
+dist/

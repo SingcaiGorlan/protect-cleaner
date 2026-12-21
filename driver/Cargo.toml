@@ -1,0 +1,20 @@
+[package]
+name = "protect_cleaner_driver"
+version = "0.1.0"
+edition = "2021"
+description = "ProtectCleaner kernel driver - process termination helper for stubborn self-protecting services"
+
+[lib]
+name = "protect_cleaner_driver"
+crate-type = ["staticlib"]
+path = "src/lib.rs"
+
+[profile.release]
+panic = "abort"
+opt-level = "s"
+lto = true
+codegen-units = 1
+debug = false
+
+[profile.dev]
+panic = "abort"

@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>ProtectCleaner</AssemblyName>
+    <RootNamespace>ProtectCleaner</RootNamespace>
+    <LangVersion>latest</LangVersion>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <Version>1.0.0</Version>
+    <Product>ProtectCleaner</Product>
+    <Description>顽固服务 / 自保护进程清理工具</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="..\bin\ProtectCleaner.sys" Link="ProtectCleaner.sys" CopyToOutputDirectory="PreserveNewest" Condition="Exists('..\bin\ProtectCleaner.sys')" />
+  </ItemGroup>
+
+</Project>

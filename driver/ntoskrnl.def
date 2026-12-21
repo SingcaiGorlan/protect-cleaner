@@ -1,0 +1,17 @@
+LIBRARY ntoskrnl.exe
+EXPORTS
+DbgPrint
+ExAllocatePoolWithTag
+ExFreePoolWithTag
+IoCreateDevice
+IoCreateDeviceSecure
+IoCreateSymbolicLink
+IoDeleteDevice
+IoDeleteSymbolicLink
+IofCompleteRequest
+RtlInitUnicodeString
+SeSinglePrivilegeCheck
+ZwClose
+ZwOpenProcess
+ZwQuerySystemInformation
+ZwTerminateProcess
