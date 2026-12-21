@@ -2,16 +2,16 @@
   "schema": 1,
   "channels": {
     "stable": {
-      "version": "1.0.3",
-      "released": "2026-12-21T01:53:17Z",
-      "notes": "ProtectCleaner v1.0.3\n- 修复主题下拉框显示为对象文本的问题（显示中文主题名）\n- 显式安装 DispatcherSynchronizationContext，确保事件总线始终派发到 UI 线程\n- README 重写：正式项目介绍、功能表、演示 GIF（docs/demo.gif）、平台链接（发布页 / GitHub / B站）\n- 发布网页新增 PREVIEW 演示区与 GitHub / Bilibili / Releases / Issues 社交链接",
+      "version": "1.0.4",
+      "released": "2026-12-21T02:02:38Z",
+      "notes": "ProtectCleaner v1.0.4\n- 修复图标生成缩放 bug，重做高对比图标（琥珀黄底板+白盾+深色斜切带），16px 及深色/浅色背景均清晰\n- 发布页新增 CLEAN PIPELINE 六步清理流程与 CLI 作用说明；demo.gif 重做为 5 帧（加入 pctl CLI 演示）\n- 新增 docs/cli.png 终端演示图；README 增加清理管线表与 CLI 截图\n- 重新嵌入图标到 ProtectCleaner.exe 与 pctl.exe",
       "assets": [
         {
           "rid": "win-x64",
-          "file": "ProtectCleaner-1.0.3-win-x64.zip",
-          "url": "https://github.com/SingcaiGorlan/protect-cleaner/releases/download/v1.0.3/ProtectCleaner-1.0.3-win-x64.zip",
-          "sha256": "3ac1591167f655c0f6551654aba9b32cf570f373eb5a4c4f03510edc8329adfd",
-          "size": 315856
+          "file": "ProtectCleaner-1.0.4-win-x64.zip",
+          "url": "https://github.com/SingcaiGorlan/protect-cleaner/releases/download/v1.0.4/ProtectCleaner-1.0.4-win-x64.zip",
+          "sha256": "6ff5c4c86826a7ded4aec2a9f2382c2827e15168c2d73c1a9b0104cc7428cccd",
+          "size": 398981
         }
       ]
     }
