@@ -290,7 +290,15 @@ jobs:
           TXT
           mkdir -p dist
           tar -C pkg -czf "dist/ProtectCleaner-$VERSION-macos-universal.tar.gz" pctl pctl-x64 pctl-arm64 README.txt
-          hdiutil create -volname "ProtectCleaner $VERSION" -srcfolder pkg -ov -format UDZO "dist/ProtectCleaner-$VERSION-macos-universal.dmg"
+          # build dmg via a properly sized read-write image (hdiutil -srcfolder can under-size on CI)
+          rm -f tmp.dmg /tmp/pcmnt; mkdir -p /tmp/pcmnt
+          hdiutil create -ov -fs HFS+ -format UDRW -size 800m -volname "ProtectCleaner" tmp.dmg
+          hdiutil attach tmp.dmg -mountpoint /tmp/pcmnt -nobrowse -quiet
+          cp -R pkg/. /tmp/pcmnt/
+          sync
+          hdiutil detach /tmp/pcmnt -quiet || true
+          hdiutil convert tmp.dmg -format UDZO -o "dist/ProtectCleaner-$VERSION-macos-universal.dmg"
+          rm -f tmp.dmg
       - name: Upload macOS assets to release
         uses: softprops/action-gh-release@v2
         with:
@@ -317,16 +325,21 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - uses: android-actions/setup-android@v3
       - uses: gradle/actions/setup-gradle@v3
         with:
           gradle-version: '8.7'
       - name: Build APK
         working-directory: platforms/android
         run: |
+          export ANDROID_HOME="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          export ANDROID_SDK_ROOT="$ANDROID_HOME"
+          SDKM="$(ls -d "$ANDROID_HOME"/cmdline-tools/*/bin 2>/dev/null | head -1)"
+          export PATH="$SDKM:$ANDROID_HOME/platform-tools:$ANDROID_HOME/build-tools/34.0.0:$PATH"
+          echo "sdk=$ANDROID_HOME sdkmanager=$SDKM"
           yes | sdkmanager --licenses >/dev/null 2>&1 || true
-          sdkmanager "platforms;android-34" "build-tools;34.0.0" >/dev/null
-          gradle assembleDebug -PversionName="$VERSION" --no-daemon
+          (sdkmanager "platforms;android-34" "build-tools;34.0.0" >/dev/null 2>&1 || true)
+          gradle --version | head -5
+          gradle assembleDebug -PversionName="$VERSION" --no-daemon --stacktrace
           mkdir -p ../../dist
           cp app/build/outputs/apk/debug/app-debug.apk "../../dist/ProtectCleaner-$VERSION-android.apk"
       - name: Upload Android asset to release
