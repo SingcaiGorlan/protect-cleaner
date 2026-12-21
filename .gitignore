@@ -10,3 +10,11 @@
 *.user
 .vs/
 dist/
+/installer/bin/
+/installer/out/
+/installer/payload.zip
+/platforms/android/.gradle/
+/platforms/android/build/
+/platforms/android/app/build/
+/platforms/android/local.properties
+*.keystore

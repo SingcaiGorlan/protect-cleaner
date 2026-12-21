@@ -69,11 +69,36 @@ Write-Host "[2/4] 打包 $zipName ..."
 if (Test-Path $zipPath) { Remove-Item -LiteralPath $zipPath -Force }
 Compress-Archive -Path (Join-Path $uiDir '*') -DestinationPath $zipPath -CompressionLevel Optimal
 
-Write-Host "[3/4] 计算 SHA-256 ..."
+Write-Host "[3/5] 计算 SHA-256（便携版） ..."
 $hash = (Get-FileHash -LiteralPath $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
 $size = (Get-Item -LiteralPath $zipPath).Length
-$url = $BaseUrl.TrimEnd('/') + '/' + $zipName
+$base = $BaseUrl.TrimEnd('/')
+$url = $base + '/' + $zipName
 $released = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
+
+$assets = New-Object System.Collections.Generic.List[object]
+$assets.Add([pscustomobject]@{ rid = 'win-x64'; file = $zipName; url = $url; sha256 = $hash; size = $size })
+
+# ---- 安装版（Setup EXE，内嵌便携 zip 负载） ----
+$setupName = "ProtectCleaner-Setup-$Version-win-x64.exe"
+$setupPath = Join-Path $OutDir $setupName
+if (-not $SkipBuild) {
+    $instProj = Join-Path $root 'installer\ProtectCleaner.Installer.csproj'
+    $instOut = Join-Path $root 'installer\out'
+    Write-Host "[4/5] 构建安装版 $setupName ..."
+    if (Test-Path $instOut) { Remove-Item -Recurse -Force $instOut }
+    & dotnet publish $instProj -c $Configuration -r win-x64 --self-contained true `
+        -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true `
+        "-p:PayloadZip=$zipPath" "-p:Version=$Version" -o $instOut --nologo
+    if ($LASTEXITCODE -ne 0) { throw "安装器构建失败 ($LASTEXITCODE)" }
+    Copy-Item -LiteralPath (Join-Path $instOut 'ProtectCleanerSetup.exe') -Destination $setupPath -Force
+}
+if (Test-Path $setupPath) {
+    Write-Host "[4/5] 计算 SHA-256（安装版） ..."
+    $setupHash = (Get-FileHash -LiteralPath $setupPath -Algorithm SHA256).Hash.ToLowerInvariant()
+    $setupSize = (Get-Item -LiteralPath $setupPath).Length
+    $assets.Add([pscustomobject]@{ rid = 'win-x64-setup'; file = $setupName; url = ($base + '/' + $setupName); sha256 = $setupHash; size = $setupSize })
+}
 
 $manifestPath = Join-Path $OutDir 'update-manifest.json'
 $manifest = $null
@@ -89,25 +114,18 @@ $channelObj = [pscustomobject]@{
     version  = $Version
     released = $released
     notes    = $Notes
-    assets   = @(
-        [pscustomobject]@{
-            rid    = 'win-x64'
-            file   = $zipName
-            url    = $url
-            sha256 = $hash
-            size   = $size
-        }
-    )
+    assets   = @($assets)
 }
 $manifest.channels | Add-Member -NotePropertyName $Channel -NotePropertyValue $channelObj -Force
 
-Write-Host "[4/4] 写入 $manifestPath ..."
+Write-Host "[5/5] 写入 $manifestPath ..."
 $json = $manifest | ConvertTo-Json -Depth 8
 [IO.File]::WriteAllText($manifestPath, $json, (New-Object System.Text.UTF8Encoding($false)))
 
 Write-Host ''
 Write-Host '发布完成：'
-Write-Host ("  压缩包 : {0}  ({1:N0} 字节)" -f $zipPath, $size)
+Write-Host ("  便携版 : {0}  ({1:N0} 字节)" -f $zipPath, $size)
+if (Test-Path $setupPath) { Write-Host ("  安装版 : {0}  ({1:N0} 字节)" -f $setupPath, (Get-Item $setupPath).Length) }
 Write-Host ("  SHA256 : {0}" -f $hash)
 Write-Host ("  清单   : {0}" -f $manifestPath)
 Write-Host ("  频道   : {0}  version={1}" -f $Channel, $Version)

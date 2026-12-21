@@ -1,0 +1,2 @@
+C:\Users\Gorlan\Desktop\protect-cleaner\installer\bin\out\ProtectCleanerSetup.pdb
+C:\Users\Gorlan\Desktop\protect-cleaner\installer\bin\out\ProtectCleanerSetup.exe

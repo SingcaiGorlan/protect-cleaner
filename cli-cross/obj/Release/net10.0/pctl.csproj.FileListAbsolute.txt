@@ -1,0 +1,15 @@
+C:\Users\Gorlan\Desktop\protect-cleaner\cli-cross\bin\Release\net10.0\pctl.exe
+C:\Users\Gorlan\Desktop\protect-cleaner\cli-cross\bin\Release\net10.0\pctl.deps.json
+C:\Users\Gorlan\Desktop\protect-cleaner\cli-cross\bin\Release\net10.0\pctl.runtimeconfig.json
+C:\Users\Gorlan\Desktop\protect-cleaner\cli-cross\bin\Release\net10.0\pctl.dll
+C:\Users\Gorlan\Desktop\protect-cleaner\cli-cross\bin\Release\net10.0\pctl.pdb
+C:\Users\Gorlan\Desktop\protect-cleaner\cli-cross\obj\Release\net10.0\pctl.GeneratedMSBuildEditorConfig.editorconfig
+C:\Users\Gorlan\Desktop\protect-cleaner\cli-cross\obj\Release\net10.0\pctl.AssemblyInfoInputs.cache
+C:\Users\Gorlan\Desktop\protect-cleaner\cli-cross\obj\Release\net10.0\pctl.AssemblyInfo.cs
+C:\Users\Gorlan\Desktop\protect-cleaner\cli-cross\obj\Release\net10.0\pctl.csproj.CoreCompileInputs.cache
+C:\Users\Gorlan\Desktop\protect-cleaner\cli-cross\obj\Release\net10.0\pctl.sourcelink.json
+C:\Users\Gorlan\Desktop\protect-cleaner\cli-cross\obj\Release\net10.0\pctl.dll
+C:\Users\Gorlan\Desktop\protect-cleaner\cli-cross\obj\Release\net10.0\refint\pctl.dll
+C:\Users\Gorlan\Desktop\protect-cleaner\cli-cross\obj\Release\net10.0\pctl.pdb
+C:\Users\Gorlan\Desktop\protect-cleaner\cli-cross\obj\Release\net10.0\pctl.genruntimeconfig.cache
+C:\Users\Gorlan\Desktop\protect-cleaner\cli-cross\obj\Release\net10.0\ref\pctl.dll

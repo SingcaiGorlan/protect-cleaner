@@ -59,11 +59,25 @@
 | 05 删除文件 | 删除安装目录 / 驱动文件 | 被拒绝时 `takeown` + `icacls` 接管权限重试 |
 | 06 重启后清理 | `MoveFileEx(..., MOVEFILE_DELAY_UNTIL_REBOOT)` | 处理加载中的 `.sys` 等占用文件；复查并返回结果（CLI 退出码 3 = 需要重启） |
 
+## 下载与平台支持
+
+从[发布页](https://singcaigorlan.github.io/protect-cleaner/)或 [Releases](https://github.com/SingcaiGorlan/protect-cleaner/releases/latest) 下载。每次发版由 GitHub Actions 自动产出：
+
+| 平台 | 产物 | 功能范围 |
+| --- | --- | --- |
+| **Windows x64** | `ProtectCleaner-Setup-<ver>-win-x64.exe`（安装版：安装目录选择、快捷方式、卸载信息、静默 `/S /D=路径`）· `ProtectCleaner-<ver>-win-x64.zip`（便携版，解压即用） | **完整功能**：WPF 界面 + Rust 内核驱动 + `pctl.exe` + 联网更新 |
+| **macOS** | `ProtectCleaner-<ver>-macos-universal.dmg` / `.tar.gz`（含 x64 + arm64） | 跨平台 CLI：`pctl info` / `pctl update check|download`（清理功能仅 Windows） |
+| **Linux** | `.deb`（amd64）· `.rpm`（x86_64）· `.AppImage` · `.tar.gz` | 同上（跨平台 CLI） |
+| **Android** | `ProtectCleaner-<ver>-android.apk`（WebView 套壳发布页） | 发布页浏览 / 下载 / PWA（清理功能仅 Windows） |
+| **HarmonyOS** | PWA（浏览器“添加到主屏幕”，见 `platforms/harmony/README.md`）或 DevEco 套壳自打包 HAP | 同上 |
+
+> 说明：清理依赖 Windows 专有机制（SCM 服务、注册表、内核驱动），因此 macOS / Linux / Android / HarmonyOS 发行版只提供发布页客户端与跨平台更新 CLI，不包含清理能力。
+
 ## 快速开始
 
 ### 图形界面（推荐）
 
-从[发布页](https://singcaigorlan.github.io/protect-cleaner/)或 [Releases](https://github.com/SingcaiGorlan/protect-cleaner/releases/latest) 下载 `ProtectCleaner-<version>-win-x64.zip`，解压后运行 `ProtectCleaner.exe`（自动请求管理员权限）。
+Windows 推荐运行**安装版** `ProtectCleaner-Setup-<ver>-win-x64.exe`（支持静默安装 `Setup.exe /S /D=C:\Path`，可从“应用和功能”卸载）；也可使用**便携版** `ProtectCleaner-<ver>-win-x64.zip`，解压后运行 `ProtectCleaner.exe`（自动请求管理员权限）。
 
 1. 顶部搜索框实时过滤组件（`Ctrl+F` 聚焦、`Esc` 清空）；
 2. 勾选目标（`空格` 切换勾选 / 双击行 / “选中高危” / 全选 / 反选）；
@@ -139,7 +153,11 @@ protect-cleaner/
 ├── README.md
 ├── assets/                      # 图标源文件与生成脚本（svg / ico / png）
 ├── bin/                         # 本地构建产物（.gitignore 忽略）
-├── cli/                         # 命令行接口 pctl（net10.0-windows 控制台）
+├── cli/                         # Windows 命令行接口 pctl（含清理命令）
+├── cli-cross/                   # 跨平台 CLI（macOS / Linux：更新检查/下载/版本信息）
+├── installer/                   # Windows 安装版（WinForms 安装器：安装/卸载/静默参数）
+├── platforms/android/           # Android WebView APK 工程（发布页套壳）
+├── platforms/harmony/           # HarmonyOS 说明（PWA / DevEco 套壳）
 ├── docs/                        # GitHub Pages 发布网页 + demo.gif + update-manifest.json
 ├── driver/                      # Rust 内核驱动（Cargo.toml / ntoskrnl.def / build.ps1 / src/lib.rs）
 ├── ui/                          # C# WPF 界面源码（net10.0-windows）

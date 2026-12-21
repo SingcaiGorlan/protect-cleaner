@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: '版本号（如 1.0.0）'
+        description: '版本号（如 1.1.0）'
         required: true
       channel:
         description: '发布频道'
@@ -26,7 +26,8 @@ permissions:
   contents: write
 
 jobs:
-  release:
+  # ================= Windows: driver + WPF UI + CLI + portable + installer + manifest =================
+  windows:
     runs-on: windows-latest
     steps:
       - name: Checkout main
@@ -54,24 +55,21 @@ jobs:
             [IO.File]::AppendAllText($env:GITHUB_ENV, "$name<<$delim`n$value`n$delim`n", (New-Object Text.UTF8Encoding($false)))
           }
           if ($env:EVENT_NAME -eq 'push') {
-            $version = $env:REF_NAME.TrimStart('v')
-            $channel = 'stable'
-            $notes = ''
+            $version = $env:REF_NAME.TrimStart('v'); $channel = 'stable'; $notes = ''
           } else {
             $version = "$($env:IN_VERSION)".TrimStart('v')
             $channel = if ($env:IN_CHANNEL) { $env:IN_CHANNEL } else { 'stable' }
             $notes = "$($env:IN_NOTES)"
           }
-          if ($version -notmatch '^\d+\.\d+\.\d+([\.\-][0-9A-Za-z\.\-]+)?$') {
-            throw "无效的版本号: $version"
-          }
+          if ($version -notmatch '^\d+\.\d+\.\d+([\.\-][0-9A-Za-z\.\-]+)?$') { throw "无效的版本号: $version" }
           if (-not $notes) {
             $notes = @"
           ProtectCleaner v$version
           - Everything 风格 WPF 界面（6 套主题 + 紧凑/舒适密度）
           - Rust 内核驱动 ProtectCleaner.sys（WDM / no_std，无 WDK、无 VS 构建）
           - 命令行接口 pctl.exe（scan / clean / kill / driver / update / export）
-          - 发布-订阅事件总线 + 联网更新（清单源 + SHA-256 校验）
+          - Windows 安装版（Setup EXE）与便携版（ZIP）
+          - macOS / Linux 跨平台 CLI 包、Android WebView APK、PWA 发布页
           "@
           }
           Add-Env 'VERSION' $version
@@ -95,9 +93,8 @@ jobs:
       - name: Verify mingw toolchain on PATH
         shell: pwsh
         run: |
-          $gcc = (Get-Command gcc.exe -ErrorAction SilentlyContinue)
+          $gcc = Get-Command gcc.exe -ErrorAction SilentlyContinue
           if (-not $gcc) { throw 'gcc.exe not found on PATH after MSYS2 setup' }
-          Write-Host "gcc: $($gcc.Source)"
           & gcc --version | Select-Object -First 1
 
       - name: Add Rust GNU target
@@ -111,20 +108,22 @@ jobs:
         shell: pwsh
         run: ./driver/build.ps1
 
-      - name: Publish UI + CLI and package update
+      - name: Publish UI + CLI, package portable + installer + manifest
         shell: pwsh
         run: |
           $base = "https://github.com/${{ github.repository }}/releases/download/v$env:VERSION"
           ./scripts/Publish-Update.ps1 -Version $env:VERSION -Channel $env:CHANNEL -BaseUrl $base -Notes $env:NOTES
           Get-ChildItem dist | Format-Table Name, Length
 
-      - name: Create GitHub Release
+      - name: Create GitHub Release (Windows assets)
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ env.VERSION }}
           name: ProtectCleaner v${{ env.VERSION }} (${{ env.CHANNEL }})
           body: ${{ env.NOTES }}
-          files: dist/*.zip
+          files: |
+            dist/ProtectCleaner-${{ env.VERSION }}-win-x64.zip
+            dist/ProtectCleaner-Setup-${{ env.VERSION }}-win-x64.exe
           generate_release_notes: false
           fail_on_unmatched_files: true
         env:
@@ -142,3 +141,199 @@ jobs:
           git commit -m "chore(release): update manifest for v$env:VERSION ($env:CHANNEL)"
           git pull --rebase origin main
           git push origin HEAD:main
+
+  # ================= Linux: cross-platform CLI (tar.gz / deb / rpm / AppImage) =================
+  linux:
+    needs: windows
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: main }
+      - name: Resolve version
+        run: |
+          V="${{ github.event_name == 'push' && github.ref_name || inputs.version }}"
+          echo "VERSION=${V#v}" >> "$GITHUB_ENV"
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: '10.0.x' }
+      - name: Publish pctl (linux-x64, self-contained)
+        run: |
+          dotnet publish cli-cross/pctl.csproj -c Release -r linux-x64 --self-contained true \
+            -p:PublishSingleFile=true -p:InvariantGlobalization=true -p:Version=$VERSION -o out/linux --nologo
+          cat > out/linux/README.txt <<'TXT'
+          ProtectCleaner CLI (Linux) — 跨平台更新客户端
+          ================================================
+          清理功能（scan / clean / stop / kill / driver / export）仅支持 Windows，请使用 Windows 版安装包/便携版。
+          本 Linux 发行版提供：
+            pctl info                       查看版本与订阅源
+            pctl update check               检查更新（退出码 10 = 有新版本）
+            pctl update download            下载对应资产（不自动替换）
+          发布页: https://singcaigorlan.github.io/protect-cleaner/
+          TXT
+          chmod +x out/linux/pctl
+          mkdir -p dist
+          tar -C out/linux -czf "dist/ProtectCleaner-$VERSION-linux-x64.tar.gz" pctl README.txt
+      - name: Build .deb
+        run: |
+          mkdir -p deb/DEBIAN deb/usr/bin
+          cp out/linux/pctl deb/usr/bin/pctl && chmod 755 deb/usr/bin/pctl
+          cat > deb/DEBIAN/control <<EOF
+          Package: protect-cleaner
+          Version: $VERSION
+          Section: utils
+          Priority: optional
+          Architecture: amd64
+          Maintainer: SingcaiGorlan <SingcaiGorlan@users.noreply.github.com>
+          Depends: libc6, libssl3, zlib1g
+          Description: ProtectCleaner cross-platform CLI (update client)
+           ProtectCleaner release/update client for Linux. Windows cleanup features
+           (services / kernel driver removal) are only available in the Windows build.
+           Release page: https://singcaigorlan.github.io/protect-cleaner/
+          EOF
+          dpkg-deb --build deb "dist/ProtectCleaner-$VERSION-linux-amd64.deb"
+      - name: Build .rpm
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq rpm >/dev/null
+          mkdir -p ~/rpmbuild/{BUILD,RPMS,SOURCES,SPECS,SRPMS}
+          cat > ~/rpmbuild/SPECS/protect-cleaner.spec <<EOF
+          Name: protect-cleaner
+          Version: $VERSION
+          Release: 1
+          Summary: ProtectCleaner cross-platform CLI (update client)
+          License: MIT
+          BuildArch: x86_64
+          %description
+          ProtectCleaner release/update client for Linux. Windows cleanup features
+          (services / kernel driver removal) are only available in the Windows build.
+          %install
+          mkdir -p %{buildroot}/usr/bin
+          install -m 755 %{_sourcedir}/pctl %{buildroot}/usr/bin/pctl
+          %files
+          /usr/bin/pctl
+          EOF
+          rpmbuild --define "_sourcedir $PWD/out/linux" -bb ~/rpmbuild/SPECS/protect-cleaner.spec >/dev/null
+          cp ~/rpmbuild/RPMS/x86_64/protect-cleaner-$VERSION-1.x86_64.rpm "dist/ProtectCleaner-$VERSION-linux-x86_64.rpm"
+      - name: Build AppImage
+        run: |
+          mkdir -p AppDir/usr/bin
+          cp out/linux/pctl AppDir/usr/bin/pctl
+          cp assets/icon.png AppDir/protect-cleaner.png
+          cat > AppDir/AppRun <<'EOF'
+          #!/bin/sh
+          HERE="$(dirname "$(readlink -f "$0")")"
+          exec "$HERE/usr/bin/pctl" "$@"
+          EOF
+          chmod +x AppDir/AppRun AppDir/usr/bin/pctl
+          cat > AppDir/protect-cleaner.desktop <<'EOF'
+          [Desktop Entry]
+          Type=Application
+          Name=ProtectCleaner CLI
+          Comment=ProtectCleaner release/update client (cleanup is Windows-only)
+          Exec=pctl
+          Icon=protect-cleaner
+          Terminal=true
+          Categories=Utility;
+          EOF
+          curl -fsSL --retry 3 -o appimagetool \
+            https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+          chmod +x appimagetool
+          ARCH=x86_64 ./appimagetool --appimage-extract-and-run AppDir "dist/ProtectCleaner-$VERSION-linux-x86_64.AppImage"
+          chmod +x "dist/ProtectCleaner-$VERSION-linux-x86_64.AppImage"
+      - name: Upload Linux assets to release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ env.VERSION }}
+          files: |
+            dist/ProtectCleaner-${{ env.VERSION }}-linux-x64.tar.gz
+            dist/ProtectCleaner-${{ env.VERSION }}-linux-amd64.deb
+            dist/ProtectCleaner-${{ env.VERSION }}-linux-x86_64.rpm
+            dist/ProtectCleaner-${{ env.VERSION }}-linux-x86_64.AppImage
+          fail_on_unmatched_files: false
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  # ================= macOS: cross-platform CLI (universal tar.gz + dmg) =================
+  macos:
+    needs: windows
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: main }
+      - name: Resolve version
+        run: |
+          V="${{ github.event_name == 'push' && github.ref_name || inputs.version }}"
+          echo "VERSION=${V#v}" >> "$GITHUB_ENV"
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: '10.0.x' }
+      - name: Publish pctl (osx-x64 + osx-arm64)
+        run: |
+          for rid in osx-x64 osx-arm64; do
+            dotnet publish cli-cross/pctl.csproj -c Release -r $rid --self-contained true \
+              -p:PublishSingleFile=true -p:InvariantGlobalization=true -p:Version=$VERSION -o out/$rid --nologo
+          done
+          mkdir -p pkg
+          cp out/osx-x64/pctl pkg/pctl-x64
+          cp out/osx-arm64/pctl pkg/pctl-arm64
+          cat > pkg/pctl <<'EOF'
+          #!/bin/sh
+          HERE="$(cd "$(dirname "$0")" && pwd)"
+          if [ "$(uname -m)" = "arm64" ]; then exec "$HERE/pctl-arm64" "$@"; else exec "$HERE/pctl-x64" "$@"; fi
+          EOF
+          chmod +x pkg/pctl pkg/pctl-x64 pkg/pctl-arm64
+          cat > pkg/README.txt <<'TXT'
+          ProtectCleaner CLI (macOS) — 跨平台更新客户端
+          ================================================
+          清理功能仅支持 Windows（SCM / 注册表 / 内核驱动）。本 macOS 发行版提供：
+            ./pctl info | ./pctl update check | ./pctl update download
+          注意：可执行文件未做 Apple 公证，首次运行如被 Gatekeeper 拦截，请执行：
+            xattr -dr com.apple.quarantine ./pctl ./pctl-x64 ./pctl-arm64
+          发布页: https://singcaigorlan.github.io/protect-cleaner/
+          TXT
+          mkdir -p dist
+          tar -C pkg -czf "dist/ProtectCleaner-$VERSION-macos-universal.tar.gz" pctl pctl-x64 pctl-arm64 README.txt
+          hdiutil create -volname "ProtectCleaner $VERSION" -srcfolder pkg -ov -format UDZO "dist/ProtectCleaner-$VERSION-macos-universal.dmg"
+      - name: Upload macOS assets to release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ env.VERSION }}
+          files: |
+            dist/ProtectCleaner-${{ env.VERSION }}-macos-universal.tar.gz
+            dist/ProtectCleaner-${{ env.VERSION }}-macos-universal.dmg
+          fail_on_unmatched_files: false
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  # ================= Android: WebView APK (release page browser / PWA host) =================
+  android:
+    needs: windows
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: main }
+      - name: Resolve version
+        run: |
+          V="${{ github.event_name == 'push' && github.ref_name || inputs.version }}"
+          echo "VERSION=${V#v}" >> "$GITHUB_ENV"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+      - uses: gradle/actions/setup-gradle@v3
+        with:
+          gradle-version: '8.7'
+      - name: Build APK
+        working-directory: platforms/android
+        run: |
+          yes | sdkmanager --licenses >/dev/null 2>&1 || true
+          sdkmanager "platforms;android-34" "build-tools;34.0.0" >/dev/null
+          gradle assembleDebug -PversionName="$VERSION" --no-daemon
+          mkdir -p ../../dist
+          cp app/build/outputs/apk/debug/app-debug.apk "../../dist/ProtectCleaner-$VERSION-android.apk"
+      - name: Upload Android asset to release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ env.VERSION }}
+          files: dist/ProtectCleaner-${{ env.VERSION }}-android.apk
+          fail_on_unmatched_files: false
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

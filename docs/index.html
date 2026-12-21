@@ -9,6 +9,10 @@
 <link rel="icon" href="favicon.ico" sizes="any" />
 <link rel="icon" type="image/png" href="icon.png" />
 <link rel="apple-touch-icon" href="icon.png" />
+<link rel="manifest" href="manifest.webmanifest" />
+<meta name="mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
 <style>
   :root {
     /* SLATE (default): readable dark theme - charcoal with clear contrast, not pure black */
@@ -306,6 +310,20 @@
   footer .foot-links a { color: var(--dim); border-bottom: 1px solid transparent; }
   footer .foot-links a:hover { color: var(--amber2); border-bottom-color: var(--amber); }
 
+  /* ---------- platform downloads ---------- */
+  .dl-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 10px; }
+  .dl-card {
+    display: flex; align-items: center; gap: 12px; background: var(--panel); border: 1px solid var(--line);
+    padding: 12px 14px; color: var(--text);
+    clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 0 100%);
+    transition: border-color .15s, transform .12s;
+  }
+  .dl-card:hover { border-color: var(--amber); transform: translateY(-1px); }
+  .dl-card .tag { font-family: var(--font-mono); font-size: 10.5px; color: var(--on-amber); background: var(--amber); padding: 3px 7px; font-weight: 700; min-width: 62px; text-align: center; }
+  .dl-card .meta { min-width: 0; }
+  .dl-card .name { font-size: 13.5px; font-weight: 600; }
+  .dl-card .sub { font-family: var(--font-mono); font-size: 11px; color: var(--dim); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
   /* ---------- operation flow ---------- */
   .flow { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; margin-top: 16px; }
   .flow-step {
@@ -441,6 +459,12 @@
         <button class="btn" id="copySha">复制 SHA-256</button>
       </div>
       <div class="note">运行需要 <b>Windows 10 / 11 x64</b> 与 <b>.NET 10 Desktop Runtime</b>。解压后双击 <code>ProtectCleaner.exe</code>（自动请求管理员权限）。内核驱动 <code>ProtectCleaner.sys</code> 为可选项：未签名时系统会拒绝加载（错误 577），不加载也可正常清理。</div>
+
+      <div class="sub-block">
+        <div class="sub-head"><span class="bar"></span><span class="t">ALL PLATFORMS</span><span class="s">安装版 / 便携版 / macOS / Linux / Android（读取最新 GitHub Release 资产）</span></div>
+        <div class="dl-grid" id="platformDownloads"><div class="empty">正在读取最新 Release 资产…</div></div>
+        <div class="note">清理功能仅支持 <b>Windows</b>；macOS / Linux / Android 发行版为发布页客户端或跨平台 CLI（更新检查/下载与发布信息）。<b>HarmonyOS</b> 可把本页“添加到主屏幕”作为 PWA 使用，或按 <code>platforms/harmony/README.md</code> 用 DevEco 套壳打包 HAP。</div>
+      </div>
     </div>
   </section>
 
@@ -830,6 +854,63 @@ powershell -File scripts\Publish-Update.ps1 -Version 1.0.1 -Channel stable -Base
 
   $("footYear").textContent = new Date().getFullYear();
   loadManifest();
+
+  // -------- PWA service worker --------
+  if ("serviceWorker" in navigator) {
+    window.addEventListener("load", function () { navigator.serviceWorker.register("sw.js").catch(function () {}); });
+  }
+
+  // -------- all-platform assets from latest GitHub Release --------
+  function fmtLabel(name) {
+    if (/Setup-.*win-x64\.exe$/i.test(name)) return ["WIN", "Windows 安装版 (Setup EXE)"];
+    if (/-win-x64\.zip$/i.test(name)) return ["WIN", "Windows 便携版 (ZIP)"];
+    if (/macos.*\.dmg$/i.test(name)) return ["MAC", "macOS (DMG · universal)"];
+    if (/macos.*\.tar\.gz$/i.test(name)) return ["MAC", "macOS (tar.gz)"]; 
+    if (/linux.*\.AppImage$/i.test(name)) return ["LNX", "Linux AppImage"];
+    if (/linux.*\.deb$/i.test(name)) return ["LNX", "Linux .deb (amd64)"];
+    if (/linux.*\.rpm$/i.test(name)) return ["LNX", "Linux .rpm (x86_64)"];
+    if (/linux.*\.tar\.gz$/i.test(name)) return ["LNX", "Linux tar.gz (x64)"];
+    if (/android\.apk$/i.test(name)) return ["AND", "Android APK (WebView)"];
+    return null;
+  }
+  function loadPlatformAssets() {
+    var box = document.getElementById("platformDownloads");
+    if (!box) return;
+    fetch("https://api.github.com/repos/" + REPO + "/releases/latest", { headers: { Accept: "application/vnd.github+json" } })
+      .then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
+      .then(function (rel) {
+        var cards = [];
+        (rel.assets || []).forEach(function (a) {
+          var info = fmtLabel(a.name);
+          if (!info) return;
+          var card = el("a", "dl-card");
+          card.href = a.browser_download_url;
+          card.target = "_blank"; card.rel = "noopener";
+          card.appendChild(el("span", "tag", info[0]));
+          var meta = el("span", "meta");
+          meta.appendChild(el("span", "name", info[1]));
+          meta.appendChild(el("br"));
+          meta.appendChild(el("span", "sub", (a.size / 1048576).toFixed(1) + " MB · " + a.name));
+          card.appendChild(meta);
+          cards.push(card);
+        });
+        box.innerHTML = "";
+        if (!cards.length) {
+          var p = el("div", "empty");
+          p.innerHTML = '暂无匹配资产，见 <a href="https://github.com/' + REPO + '/releases/latest" target="_blank" rel="noopener" style="color:var(--amber2)">Releases 页面</a>';
+          box.appendChild(p);
+        } else {
+          cards.forEach(function (c) { box.appendChild(c); });
+        }
+      })
+      .catch(function () {
+        box.innerHTML = "";
+        var p = el("div", "empty");
+        p.innerHTML = '无法读取 GitHub API（可能触发限流），请前往 <a href="https://github.com/' + REPO + '/releases/latest" target="_blank" rel="noopener" style="color:var(--amber2)">Releases 页面</a> 下载各平台安装包。';
+        box.appendChild(p);
+      });
+  }
+  loadPlatformAssets();
 })();
 </script>
 </body>

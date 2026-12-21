@@ -1,0 +1,16 @@
+{
+  "name": "ProtectCleaner Release Terminal",
+  "short_name": "ProtectCleaner",
+  "description": "ProtectCleaner 顽固自保护服务/驱动清理工具发布页：下载、更新清单与文档",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#161b23",
+  "theme_color": "#161b23",
+  "lang": "zh-CN",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icon.png", "sizes": "256x256", "type": "image/png", "purpose": "maskable" }
+  ]
+}
