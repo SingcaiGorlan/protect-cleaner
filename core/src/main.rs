@@ -1150,7 +1150,7 @@ fn default_root() -> PathBuf {
     { p }
 }
 
-fn apply_dupe(idx: &Index, q: &Query, hits: Vec<&Entry>) -> Vec<&Entry> {
+fn apply_dupe<'a>(idx: &Index, q: &Query, hits: Vec<&'a Entry>) -> Vec<&'a Entry> {
     if q.dupe_mode == 0 { return hits; }
     let mut counts: std::collections::HashMap<u64, u32> = std::collections::HashMap::new();
     for e in idx.entries.iter().filter(|e| !e.is_dir && e.size > 0) { *counts.entry(e.size).or_insert(0) += 1; }
@@ -1159,7 +1159,8 @@ fn apply_dupe(idx: &Index, q: &Query, hits: Vec<&Entry>) -> Vec<&Entry> {
 
 fn run_query_json(idx: &Index, expr: &str, sort: &str, desc: bool, limit: usize, flags: &Query) -> String {
     let t0 = Instant::now();
-    let mut hits: Vec<&Entry> = idx.entries.iter().filter(|e| entry_matches(e, flags)).collect();
+    let h0: Vec<&Entry> = idx.entries.iter().filter(|e| entry_matches(e, flags, &idx.root)).collect();
+    let mut hits: Vec<&Entry> = apply_dupe(idx, flags, h0);
     match sort {
         "size" => hits.sort_by(|a, b| a.size.cmp(&b.size).then_with(|| a.rel.cmp(&b.rel))),
         "date" => hits.sort_by(|a, b| a.mtime.cmp(&b.mtime).then_with(|| a.rel.cmp(&b.rel))),
