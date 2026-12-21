@@ -28,7 +28,7 @@ env:
 jobs:
   # ---------------- Windows (Flutter desktop) ----------------
   windows:
-    runs-on: windows-latest
+    runs-on: windows-2022
     steps:
       - uses: actions/checkout@v4
         with: { ref: main }
@@ -49,6 +49,7 @@ jobs:
           flutter pub get
           flutter analyze
           flutter test
+          flutter doctor -v | Select-Object -Last 25
           flutter build windows --release
           New-Item -ItemType Directory -Force -Path ..\dist | Out-Null
           Compress-Archive -Path build\windows\x64\runner\Release\* -DestinationPath "..\dist\ProtectCleaner-App-$env:VERSION-windows-x64.zip" -Force
@@ -120,9 +121,9 @@ jobs:
           flutter analyze
           flutter test
           flutter build macos --release
-          mkdir -p ../dist
+          mkdir -p "$GITHUB_WORKSPACE/dist"
           cd build/macos/Build/Products/Release
-          zip -qry "../../../../../dist/ProtectCleaner-App-$VERSION-macos.zip" *.app
+          zip -qry "$GITHUB_WORKSPACE/dist/ProtectCleaner-App-$VERSION-macos.zip" *.app
       - name: Upload macOS app to release
         uses: softprops/action-gh-release@v2
         with:
