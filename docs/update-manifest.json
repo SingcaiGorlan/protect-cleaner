@@ -2,16 +2,23 @@
   "schema": 1,
   "channels": {
     "stable": {
-      "version": "1.0.4",
-      "released": "2026-12-21T02:02:38Z",
-      "notes": "ProtectCleaner v1.0.4\n- 修复图标生成缩放 bug，重做高对比图标（琥珀黄底板+白盾+深色斜切带），16px 及深色/浅色背景均清晰\n- 发布页新增 CLEAN PIPELINE 六步清理流程与 CLI 作用说明；demo.gif 重做为 5 帧（加入 pctl CLI 演示）\n- 新增 docs/cli.png 终端演示图；README 增加清理管线表与 CLI 截图\n- 重新嵌入图标到 ProtectCleaner.exe 与 pctl.exe",
+      "version": "1.1.0",
+      "released": "2026-12-21T02:27:49Z",
+      "notes": "ProtectCleaner v1.1.0\n- 新增 Windows 安装版（Setup EXE：安装目录、快捷方式、卸载信息、静默 /S /D=）\n- 新增跨平台 CLI 包：macOS（universal dmg/tar.gz）、Linux（deb/rpm/AppImage/tar.gz）\n- 新增 Android WebView APK 与发布页 PWA（HarmonyOS 可添加主屏幕 / DevEco 套壳）\n- 发布页新增全平台下载区（读取最新 Release 资产）\n- 清理功能仅 Windows；其他平台为发布页客户端 / 更新 CLI",
       "assets": [
         {
           "rid": "win-x64",
-          "file": "ProtectCleaner-1.0.4-win-x64.zip",
-          "url": "https://github.com/SingcaiGorlan/protect-cleaner/releases/download/v1.0.4/ProtectCleaner-1.0.4-win-x64.zip",
-          "sha256": "6ff5c4c86826a7ded4aec2a9f2382c2827e15168c2d73c1a9b0104cc7428cccd",
-          "size": 398981
+          "file": "ProtectCleaner-1.1.0-win-x64.zip",
+          "url": "https://github.com/SingcaiGorlan/protect-cleaner/releases/download/v1.1.0/ProtectCleaner-1.1.0-win-x64.zip",
+          "sha256": "7516221c93365ae486f3d04116673d81e1a4d237fb20b8ed959acf8b51316f18",
+          "size": 398983
+        },
+        {
+          "rid": "win-x64-setup",
+          "file": "ProtectCleaner-Setup-1.1.0-win-x64.exe",
+          "url": "https://github.com/SingcaiGorlan/protect-cleaner/releases/download/v1.1.0/ProtectCleaner-Setup-1.1.0-win-x64.exe",
+          "sha256": "6d7db0a4a740fab963374e4004a0ef906fc94f387fcdb2362c63ef2e316ab86f",
+          "size": 107515013
         }
       ]
     }
