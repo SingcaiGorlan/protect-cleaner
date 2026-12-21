@@ -343,6 +343,77 @@ public partial class MainWindow : Window
     private void OnCopyPath(object sender, RoutedEventArgs e) { if (Selected is { } r) CopyText(r.Path, "路径"); }
     private void OnCopyName(object sender, RoutedEventArgs e) { if (Selected is { } r) CopyText(r.Name, "文件名"); }
 
+    // ------------------------------------------------------------------ toolbox blades (pcl space / dup / junk)
+
+    private void OnToolSpace(object sender, RoutedEventArgs e) => ShowToolOutput("空间占用 Top（pcl space）", "space --limit 20", null);
+    private void OnToolDup(object sender, RoutedEventArgs e) => ShowToolOutput("重复文件（pcl dup）", "dup --min 5MB --limit 20", null);
+    private void OnToolJunk(object sender, RoutedEventArgs e) => ShowToolOutput("垃圾清理（pcl junk）", "junk", "junk --clean");
+
+    private async void ShowToolOutput(string title, string args, string? cleanArgs)
+    {
+        if (_pclPath is null) { SetStatus("未找到 pcl.exe", ""); return; }
+        var win = new Window
+        {
+            Title = title,
+            Width = 900, Height = 560, MinWidth = 600, MinHeight = 360,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Owner = this, Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0x0F, 0x11, 0x15)),
+            Foreground = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0xE6, 0xEA, 0xF2)),
+            FontFamily = new System.Windows.Media.FontFamily("Cascadia Mono, Consolas, Microsoft YaHei UI"),
+            FontSize = 12.5,
+        };
+        var g = new Grid();
+        g.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+        g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        var box = new TextBox
+        {
+            IsReadOnly = true, AcceptsReturn = true, TextWrapping = TextWrapping.NoWrap,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
+            Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0x16, 0x1A, 0x22)),
+            Foreground = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0xE6, 0xEA, 0xF2)),
+            BorderThickness = new Thickness(0), Padding = new Thickness(8), Text = "正在运行 pcl " + args + " …",
+            FontFamily = new System.Windows.Media.FontFamily("Cascadia Mono, Consolas, Microsoft YaHei UI"),
+        };
+        g.Children.Add(box);
+        var bar = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(8) };
+        Grid.SetRow(bar, 1);
+        var close = new Button { Content = "关闭", Padding = new Thickness(14, 5, 14, 5), Margin = new Thickness(6, 0, 0, 0) };
+        close.Click += (_, _) => win.Close();
+        async Task RunPcl(string a)
+        {
+            box.Text = "正在运行 pcl " + a + " …";
+            try
+            {
+                var psi = new ProcessStartInfo(_pclPath!, a)
+                {
+                    WorkingDirectory = System.IO.Path.GetDirectoryName(_pclPath!)!,
+                    UseShellExecute = false, CreateNoWindow = true,
+                    RedirectStandardOutput = true, RedirectStandardError = true,
+                    StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8,
+                };
+                using var proc = Process.Start(psi);
+                if (proc is null) { box.Text = "启动 pcl 失败"; return; }
+                var outTask = proc.StandardOutput.ReadToEndAsync();
+                var errTask = proc.StandardError.ReadToEndAsync();
+                await proc.WaitForExitAsync();
+                box.Text = (await outTask) + (await errTask);
+                box.ScrollToHome();
+            }
+            catch (Exception ex) { box.Text = "运行失败: " + ex.Message; }
+        }
+        if (cleanArgs is not null)
+        {
+            var cleanBtn = new Button { Content = "执行清理 (pcl " + cleanArgs + ")", Padding = new Thickness(14, 5, 14, 5), Margin = new Thickness(6, 0, 0, 0) };
+            cleanBtn.Click += async (_, _) => { await RunPcl(cleanArgs); SetStatus("垃圾清理完成，按 F5 可重建索引", ""); };
+            bar.Children.Add(cleanBtn);
+        }
+        bar.Children.Add(close);
+        g.Children.Add(bar);
+        win.Content = g;
+        win.Show();
+        await RunPcl(args);
+    }
+
     // ------------------------------------------------------------------ keys
 
     private void OnPreviewKeyDown(object sender, KeyEventArgs e)

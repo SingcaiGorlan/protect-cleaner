@@ -72,6 +72,9 @@
                     </Grid>
                 </Border>
                 <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button Content="空间 Top" Click="OnToolSpace" Style="{StaticResource ChipBtn}" VerticalAlignment="Center" />
+                    <Button Content="重复文件" Click="OnToolDup" Style="{StaticResource ChipBtn}" VerticalAlignment="Center" />
+                    <Button Content="垃圾清理" Click="OnToolJunk" Style="{StaticResource ChipBtn}" VerticalAlignment="Center" />
                     <Button Content="重建索引 (F5)" Click="OnReindex" Margin="10,0,0,0" Padding="12,6"
                             Background="#1D222C" Foreground="#E6EAF2" BorderBrush="#2A3140" />
                 </StackPanel>

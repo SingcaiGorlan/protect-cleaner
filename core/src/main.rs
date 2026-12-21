@@ -615,6 +615,95 @@ fn cmd_space(args: &[String]) {
     println!("索引文件合计 {}，聚合耗时 {:.1} ms", human_size(total), t0.elapsed().as_secs_f64() * 1000.0);
 }
 
+
+// ------------------------------------------------------------------ 刀片：垃圾清理（基于索引 + 安全规则）
+
+fn junk_group(rel_lower: &str) -> Option<&'static str> {
+    let r = rel_lower;
+    if r.contains("\\windows\\temp\\") || r.contains("\\appdata\\local\\temp\\") || r.starts_with("temp\\") || r.contains("\\tmp\\") {
+        return Some("临时文件 (Temp/TMP)");
+    }
+    if r.contains("\\google\\chrome\\user data\\") && (r.contains("\\cache\\") || r.contains("\\code cache\\")) {
+        return Some("浏览器缓存 (Chrome)");
+    }
+    if r.contains("\\microsoft\\edge\\user data\\") && (r.contains("\\cache\\") || r.contains("\\code cache\\")) {
+        return Some("浏览器缓存 (Edge)");
+    }
+    if r.contains("\\firefox\\profiles\\") && (r.contains("\\cache2\\") || r.contains("\\startupcache\\")) {
+        return Some("浏览器缓存 (Firefox)");
+    }
+    if r.contains("\\crashdumps\\") { return Some("崩溃转储 (CrashDumps)"); }
+    if r.contains("\\inetcache\\") { return Some("IE/系统网页缓存 (INetCache)"); }
+    if r.contains("\\npm-cache\\") || r.contains("\\pip\\cache\\") || r.contains("\\nuget\\v3-cache\\")
+        || r.contains("\\.cargo\\registry\\cache\\") || r.contains("\\.gradle\\caches\\") || r.contains("\\yarn\\cache\\") {
+        return Some("开发工具缓存 (npm/pip/NuGet/cargo/gradle)");
+    }
+    if r.contains("\\electron\\cache") { return Some("Electron 应用缓存"); }
+    if r.contains("\\code\\cache\\") || r.contains("\\code\\cacheddata\\") { return Some("VS Code 缓存"); }
+    if r.contains("\\logs\\") && (r.ends_with(".log") || r.contains("\\cbs\\")) { return Some("系统/应用日志"); }
+    if r.contains("\\$recycle.bin\\") { return Some("回收站"); }
+    None
+}
+
+fn cmd_junk(args: &[String]) {
+    let mut clean = false;
+    let mut min_size: u64 = 0;
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--clean" => { clean = true; i += 1; }
+            "--min" if i + 1 < args.len() => { min_size = parse_size(&args[i + 1]).unwrap_or(0); i += 2; }
+            _ => i += 1,
+        }
+    }
+    let idx = match load_index() { Ok(x) => x, Err(e) => { eprintln!("未找到索引: {}", e); std::process::exit(1); } };
+    let t0 = Instant::now();
+    let roots: Vec<&str> = idx.root.split(';').collect();
+    let full = |rel: &str| -> String {
+        if rel.len() > 1 && rel.as_bytes()[1] == b':' { rel.to_string() }
+        else { format!("{}{}{}", roots.first().copied().unwrap_or("").trim_end_matches(['\\', '/']), std::path::MAIN_SEPARATOR, rel) }
+    };
+    let mut groups: std::collections::HashMap<&'static str, (u64, u64, Vec<&Entry>)> = std::collections::HashMap::new();
+    for e in idx.entries.iter().filter(|e| !e.is_dir && e.size >= min_size.max(1)) {
+        let low = e.rel.to_lowercase();
+        if let Some(g) = junk_group(&low) {
+            let a = groups.entry(g).or_insert((0, 0, Vec::new()));
+            a.0 += e.size;
+            a.1 += 1;
+            a.2.push(e);
+        }
+    }
+    let mut list: Vec<(&'static str, u64, u64, Vec<&Entry>)> = groups.into_iter().map(|(k, (s, c, v))| (k, s, c, v)).collect();
+    list.sort_by(|a, b| b.1.cmp(&a.1));
+    let total: u64 = list.iter().map(|x| x.1).sum();
+    let total_files: u64 = list.iter().map(|x| x.2).sum();
+    println!("{:>10}  {:>8}  {}", "大小", "文件数", "垃圾分组（基于索引匹配安全规则）");
+    println!("{}", "-".repeat(80));
+    for (name, size, count, _) in &list {
+        println!("{:>10}  {:>8}  {}", human_size(*size), count, name);
+    }
+    println!("{}", "-".repeat(80));
+    println!("共 {} 组 / {} 个文件 / {}（匹配耗时 {:.1} ms）", list.len(), total_files, human_size(total), t0.elapsed().as_secs_f64() * 1000.0);
+    if clean {
+        let mut freed: u64 = 0;
+        let mut deleted: u64 = 0;
+        let mut errors: u64 = 0;
+        for (_, _, _, entries) in &list {
+            for e in entries {
+                let p = full(&e.rel);
+                match fs::remove_file(&p) {
+                    Ok(_) => { freed += e.size; deleted += 1; }
+                    Err(_) => errors += 1,
+                }
+            }
+        }
+        println!("已清理: 释放 {}，删除 {} 个文件{}（索引已过时，请按 F5 重建）",
+            human_size(freed), deleted, if errors > 0 { format!("，跳过/无权限 {}", errors) } else { String::new() });
+    } else {
+        println!("（预览模式：加 --clean 才会真正删除）");
+    }
+}
+
 // ------------------------------------------------------------------ main
 
 fn usage() {
@@ -626,6 +715,7 @@ fn usage() {
     println!("  pcl serve                                     常驻查询服务（stdin 每行: sort<TAB>desc<TAB>limit<TAB>query，stdout 返回 JSON 行）");
     println!("  pcl dup [--min <大小>] [--limit N]            查找重复文件（大小 + 首尾 32KB 指纹）");
     println!("  pcl space [--limit N] [--depth D]             目录空间占用 Top（按索引聚合，默认深度 2）");
+    println!("  pcl junk [--clean] [--min <大小>]             垃圾清理（按索引匹配临时/缓存/日志/转储，--clean 才删除）");
     println!("  pcl help | --version\n");
     println!("查询语法示例:");
     println!("  ext:log;tmp           扩展名过滤        size:>100MB     大小过滤（> < >= <= .. 区间）");
@@ -656,6 +746,7 @@ fn main() {
         "serve" => cmd_serve(),
         "dup" => cmd_dup(&args[1..]),
         "space" => cmd_space(&args[1..]),
+        "junk" => cmd_junk(&args[1..]),
         other => { eprintln!("未知命令: {}（用 pcl help 查看用法）", other); std::process::exit(2); }
     }
 }
